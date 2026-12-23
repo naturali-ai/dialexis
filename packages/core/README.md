@@ -1,0 +1,103 @@
+# @naturali/dialexis
+
+The core of [Dialexis](https://github.com/naturali-ai/dialexis): a library with
+no I/O. It takes a proposed move, checks it, records it, updates the argument
+graph, computes what stands and says who acts next.
+
+```ts
+import { type Domain, play, start, truthTable, turns } from '@naturali/dialexis';
+
+const domain: Domain = {
+  roles: {
+    pro: { moves: ['assert', 'attack', 'defend'] },
+    con: { moves: ['assert', 'attack', 'defend'] },
+    teacher: { moves: [], anytime: ['rule'] },
+  },
+  protocol: turns({
+    phases: [{ name: 'debate', order: ['pro', 'con'], rounds: 4 }],
+  }),
+  evaluator: truthTable,
+};
+
+const discussion = start({
+  domain,
+  participants: [
+    { id: 'ana', role: 'pro' },
+    { id: 'model', role: 'con' },
+    { id: 'rui', role: 'teacher' },
+  ],
+});
+
+const result = play({
+  domain,
+  discussion,
+  participant: 'ana',
+  move: {
+    type: 'assert',
+    claim: { text: 'It rained', formula: 'rain' },
+    premises: [
+      { text: 'If it rains, the ground gets wet', formula: 'rain -> wet' },
+      { text: 'The ground is wet', formula: 'wet' },
+    ],
+  },
+});
+
+if (result.ok) {
+  console.log(result.evaluation.arguments.a1);
+  // { validity: 'invalid', counterexample: { rain: false, wet: true }, … }
+  console.log(result.discussion.turn.next); // ['model']
+}
+```
+
+`play` never throws for a bad move: it answers `{ ok: false, error }`, with a
+`code` and a `message` an LLM can act on. `move` is checked at run time, so pass
+what a model wrote as is. `participant` is not: the caller vouches for it.
+
+## Moves
+
+| Move | What it does | Who |
+| --- | --- | --- |
+| `assert` | States a claim, or gives reasons for one | |
+| `attack` | Defeats a statement, or the step of an argument, with a claim | |
+| `defend` | Answers an attack with why it does not hold | |
+| `retract` | Takes back a statement, argument or attack | its author |
+| `reformulate` | Rewords a statement; attacks on the old words do not follow | its author |
+| `formalize` | Translates a statement to a formula | |
+| `confirm` | Confirms a formula someone else wrote | the statement's author |
+| `attach_evidence` | Attaches evidence and its source | |
+| `rule` | Decides a premise, or opens it again; never a conclusion | |
+| `ask` | Asks about a node; the graph stays the same | |
+| `pass` | Gives up the turn | |
+
+A role lists the moves it may make in its turn (`moves`), in a given phase
+(`phases`) and at any time (`anytime`, which spends no turn). `allowedMoves`
+answers what a participant can do now, and `moveSchema` is the Zod schema.
+
+## What stands
+
+Every statement, argument and attack is `accepted`, `rejected` or `undecided`:
+
+- A claim with no reasons stands until it is attacked.
+- Once its author argued for it, it needs an argument that holds.
+- An argument holds when it is valid, its premises stand and nothing defeats it.
+- An attack holds while its claim stands and nothing defeats the attack.
+- A ruling settles a premise, over any attack on it.
+- What only depends on itself, such as a mutual attack, is `undecided`.
+
+`accepted` means that it stands in this discussion, not that it is true.
+
+## Formulas
+
+`truthTable` reads propositional logic: `!`, `&`, `|`, `->` and parentheses, or
+`¬`, `∧`, `∨`, `→`. A name such as `rain` is the same proposition across the
+whole discussion. An argument is `unknown`, and so undecided, while one of its
+statements has no confirmed formula or when it uses more than 12 names.
+
+Another logic is another `Evaluator`: check each argument your way and pass the
+result to `label`, which computes what stands.
+
+## Storing
+
+A discussion is plain JSON. `participants` and `events` are enough to rebuild
+it with `replay`, and the first events alone go back to a point. `replay` throws
+when an event does not play as it was recorded.
