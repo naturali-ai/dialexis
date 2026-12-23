@@ -9,8 +9,8 @@
   },
   "scripts": {
     "lint": "eslint .",
-    "typecheck": "pnpm -r run typecheck",
-    "test": "pnpm -r run test",
+    "typecheck": "pnpm --filter @naturali/dialexis run build && pnpm -r run typecheck",
+    "test": "pnpm --filter @naturali/dialexis run build && pnpm -r run test",
     "build": "pnpm -r run build"
   },
   "devDependencies": {
