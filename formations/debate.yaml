@@ -53,6 +53,31 @@ resources:
         url: { ref_attr: Dialexis.url }
         auth: { type: tool_assertion }
 
+  Close:
+    type: tool
+    properties:
+      name: dialexis-close
+      type: http
+      description: Ends the judgment, once the moderator is done.
+      parameters:
+        type: object
+        properties:
+          action: { type: string }
+          collection: { type: string }
+          debate: { type: string }
+          participant: { type: string }
+          move: { type: object }
+        required: [action, collection, debate, participant, move]
+      preset_parameters:
+        action: play
+        collection: { ref: Debates }
+        debate: '{{context:debate}}'
+        participant: moderator
+        move: { type: pass }
+      execute:
+        url: { ref_attr: Dialexis.url }
+        auth: { type: tool_assertion }
+
   ProMove:
     type: tool
     properties:
@@ -182,12 +207,15 @@ resources:
               payload_writes:
                 moves: { var: result.moves }
                 view: { var: result.view }
+                claim: { var: result.claim }
+                pivots: { var: result.pivots }
                 statements: { var: result.statements }
             retry: { max_attempts: 3, backoff_seconds: 2 }
             on_complete:
               - { when: { var: result.finished }, transition: finish }
               - { when: { '==': [{ var: result.next }, pro] }, transition: call_pro }
               - { when: { '==': [{ var: result.next }, con] }, transition: call_con }
+              - { when: { '==': [{ var: result.next }, moderator] }, transition: call_moderator }
         - name: pro
           on_enter:
             dispatch:
@@ -212,12 +240,26 @@ resources:
                     - { var: task.payload.view }
             on_complete: [{ when: true, transition: turn_over }]
             on_failure: turn_over
+        # A person rules on premises with the function, then fires `judged`.
+        - name: judgment
+          kind: human
+        - name: closing
+          on_enter:
+            dispatch:
+              kind: tool
+              tool_id: { ref: Close }
+              input_mapping: {}
+            retry: { max_attempts: 3, backoff_seconds: 2 }
+            on_complete: [{ when: true, transition: closed }]
         - name: finished
           terminal: true
       transitions:
         - { name: call_pro, from: [next], to: pro }
         - { name: call_con, from: [next], to: con }
         - { name: turn_over, from: [pro, con], to: next }
+        - { name: call_moderator, from: [next], to: judgment }
+        - { name: judged, from: [judgment], to: closing }
+        - { name: closed, from: [closing], to: next }
         - { name: finish, from: [next], to: finished }
 
 outputs:

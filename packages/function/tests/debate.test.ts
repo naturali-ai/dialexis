@@ -45,13 +45,15 @@ test('someone who was called and did not play passes, only once', async () => {
   expect(await next(store, 0)).toMatchObject({ next: 'con', moves: 1 });
 });
 
-test('a debate where nobody plays ends', async () => {
+test('a debate where nobody plays waits for the moderator', async () => {
   const { store } = memory();
   let state = await next(store);
-  while ('finished' in state && !state.finished) {
-    state = await next(store, state.moves);
+  for (let call = 0; call < 4; call += 1) {
+    state = await next(store, 'moves' in state ? state.moves : undefined);
   }
-  expect(state).toMatchObject({ next: null, moves: 2 });
+  expect(state).toMatchObject({ next: 'moderator', moves: 2, claim: null });
+  await play(store, 'moderator', { type: 'pass' });
+  expect(await next(store, 2)).toMatchObject({ next: null, finished: true });
 });
 
 test('a refused move says why and what is allowed, and stores nothing', async () => {
@@ -99,6 +101,56 @@ test('two moves at once that both fit are both kept', async () => {
   expect(items.get('d')?.debate.events).toHaveLength(3);
 });
 
+test('the moderator settles the last attack, and the thesis is recomputed', async () => {
+  const { store } = memory();
+  await next(store);
+  await play(store, 'pro', {
+    type: 'assert',
+    claim: { text: 'Ban', formula: 'ban' },
+    premises: [
+      { text: 'Harm', formula: 'harm' },
+      { text: 'Rule', formula: 'harm -> ban' },
+    ],
+  });
+  await play(store, 'con', {
+    type: 'attack',
+    target: 's2',
+    claim: { text: 'No harm', formula: '!harm' },
+  });
+  await play(store, 'pro', { type: 'pass' });
+  const judging = await play(store, 'con', { type: 'pass' });
+  expect(judging).toMatchObject({
+    next: 'moderator',
+    claim: { id: 's1', status: 'rejected' },
+    pivots: [
+      { premise: 's2', accepted: 'accepted', rejected: 'rejected' },
+      { premise: 's4', accepted: 'rejected', rejected: 'accepted' },
+    ],
+  });
+  const ruled = await play(store, 'moderator', {
+    type: 'rule',
+    target: 's4',
+    verdict: 'rejected',
+  });
+  expect(ruled).toMatchObject({
+    next: 'moderator',
+    claim: { status: 'accepted' },
+  });
+});
+
+test('the thesis follows its latest wording', async () => {
+  const { store } = memory();
+  await next(store);
+  await play(store, 'pro', claim('A'));
+  await play(store, 'con', claim('X'));
+  const state = await play(store, 'pro', {
+    type: 'reformulate',
+    target: 's1',
+    statement: { text: 'B' },
+  });
+  expect(state).toMatchObject({ claim: { id: 's3', text: 'B' } });
+});
+
 describe('the view', () => {
   test('shows ids, statuses, formulas and what is wrong with an argument', async () => {
     const { store } = memory();
@@ -115,6 +167,7 @@ describe('the view', () => {
     expect('view' in state && state.view).toBe(
       [
         'Topic: Tea',
+        'Thesis: s1 [rejected] It rained',
         '',
         'Statements:',
         's1 [rejected] (pro) It rained {rain}',

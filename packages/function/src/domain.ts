@@ -20,6 +20,9 @@ const DEBATE = [
   'reformulate',
 ] as const;
 
+/** A person, who is waited for; a model that makes no move passes. */
+export const MODERATOR = 'moderator';
+
 export const domain: Domain = {
   roles: {
     pro: { moves: [...DEBATE] },
@@ -27,7 +30,11 @@ export const domain: Domain = {
     moderator: { moves: [], anytime: ['rule', 'ask'] },
   },
   protocol: turns({
-    phases: [{ name: 'debate', order: ['pro', 'con'], rounds: 4 }],
+    phases: [
+      { name: 'debate', order: ['pro', 'con'], rounds: 4 },
+      // Whoever speaks last has an unanswered attack: a person settles it.
+      { name: 'judgment', order: ['moderator'], rounds: 1 },
+    ],
   }),
   evaluator: truthTable,
 };

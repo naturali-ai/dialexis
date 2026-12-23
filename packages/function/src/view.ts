@@ -1,12 +1,19 @@
-import type { Discussion, Evaluation } from '@naturali/dialexis';
+import type {
+  Discussion,
+  Evaluation,
+  Pivot,
+  Statement,
+} from '@naturali/dialexis';
 
 /** The debate as text, for the prompt of whoever acts next. */
 export const view = (args: {
   topic: string;
   discussion: Discussion;
   evaluation: Evaluation;
+  claim: Statement | null;
+  pivots: Pivot[];
 }): string => {
-  const { topic, discussion, evaluation } = args;
+  const { topic, discussion, evaluation, claim, pivots } = args;
   const { graph, events, turn } = discussion;
 
   const statements = graph.statements
@@ -39,10 +46,22 @@ export const view = (args: {
     lines.length > 0 ? [`\n${title}:`, ...lines] : [];
   return [
     `Topic: ${topic}`,
+    ...(claim
+      ? [
+          `Thesis: ${claim.id} [${evaluation.statements[claim.id]}] ${claim.text}`,
+        ]
+      : []),
     ...section('Statements', statements),
     ...section('Arguments', reasons),
     ...section('Attacks', attacks),
     ...section('Questions', questions),
+    ...section(
+      'Premises that decide the thesis',
+      pivots.map(
+        (node) =>
+          `${node.premise}: accepted, the thesis is ${node.accepted}; rejected, ${node.rejected}`
+      )
+    ),
     turn.finished
       ? '\nThe debate is over.'
       : `\nMoves so far: ${events.length}. To act: ${turn.next.join(', ')}.`,

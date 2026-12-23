@@ -41,6 +41,7 @@ export {
   type MoveType,
   type StatementInput,
 } from './moves.js';
+export { type Pivot, pivots } from './pivots.js';
 export {
   type Participant,
   type Phase,

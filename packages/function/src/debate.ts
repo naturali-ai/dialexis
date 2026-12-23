@@ -2,12 +2,14 @@ import {
   allowedMoves,
   type Discussion,
   evaluate,
+  pivots,
   play,
   replay,
 } from '@naturali/dialexis';
 import * as z from 'zod';
 
-import { domain, participants } from './domain.js';
+import { domain, MODERATOR, participants } from './domain.js';
+import { mainClaim } from './mainClaim.js';
 import type { Debate, Store } from './store.js';
 import { view } from './view.js';
 
@@ -41,12 +43,26 @@ const load = (stored: Debate): Discussion =>
 
 const describe = (topic: string, discussion: Discussion) => {
   const evaluation = evaluate({ domain, discussion });
+  const { graph, turn } = discussion;
+  const claim = mainClaim(graph);
+  const decisive =
+    claim && !turn.finished
+      ? pivots({ evaluator: domain.evaluator, graph, statement: claim.id })
+      : [];
   return {
     moves: discussion.events.length,
     next: discussion.turn.next[0] ?? null,
     finished: discussion.turn.finished,
     statements: evaluation.statements,
-    view: view({ topic, discussion, evaluation }),
+    /** The debate's thesis and whether it stands. */
+    claim: claim && {
+      id: claim.id,
+      text: claim.text,
+      status: evaluation.statements[claim.id],
+    },
+    /** The premises where a ruling would change that. */
+    pivots: decisive,
+    view: view({ topic, discussion, evaluation, claim, pivots: decisive }),
   };
 };
 
@@ -67,7 +83,9 @@ export const run = async (args: { store: Store; input: unknown }) => {
       }
       const discussion = load(stored.debate);
       const silent =
-        !discussion.turn.finished && discussion.events.length === input.seen;
+        !discussion.turn.finished &&
+        !discussion.turn.next.includes(MODERATOR) &&
+        discussion.events.length === input.seen;
       if (!silent) return describe(stored.debate.topic, discussion);
     }
 

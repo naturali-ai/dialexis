@@ -84,6 +84,9 @@ Every statement, argument and attack is `accepted`, `rejected` or `undecided`:
 - A ruling settles a premise, over any attack on it.
 - What only depends on itself, such as a mutual attack, is `undecided`.
 
+`pivots` answers which premises decide a statement: those where one ruling would
+change its status. It tells whoever judges where to look.
+
 `accepted` means that it stands in this discussion, not that it is true.
 
 ## Formulas

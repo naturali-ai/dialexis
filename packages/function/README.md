@@ -32,8 +32,36 @@ naturali create-task \
   --tool-context '{"debate":"phones-1"}'
 ```
 
-Read the task to follow it: `payload.view` is the debate as text and
-`payload.statements` the status of each statement.
+Read the task to follow it: `payload.view` is the debate as text,
+`payload.claim` the thesis and whether it stands, and `payload.statements` the
+status of each statement.
+
+## Judge it
+
+After four rounds the task waits in `judgment` for a person, because whoever
+speaks last has an unanswered attack. `payload.pivots` lists the premises that
+decide the thesis, with what it becomes under each ruling.
+
+Rule on as many as you need. Each answer has the thesis and the pivots
+recomputed:
+
+```bash
+naturali invoke-function \
+  --project-id "$PROJECT_ID" \
+  --function-id "$FUNCTION_ID" \
+  --input "{\"action\":\"play\",\"collection\":\"$COLLECTION_ID\",\"debate\":\"phones-1\",\"participant\":\"moderator\",\"move\":{\"type\":\"rule\",\"target\":\"s2\",\"verdict\":\"rejected\"}}"
+```
+
+Then end the debate:
+
+```bash
+naturali transition-task \
+  --project-id "$PROJECT_ID" \
+  --task-id "$TASK_ID" \
+  --transition judged
+```
+
+The moderator can also rule while the debate runs.
 
 ## How it works
 
@@ -46,19 +74,9 @@ Read the task to follow it: `payload.view` is the debate as text and
 Two moves at once are safe: a write names the version it read, and the one that
 arrives late is checked again against what is stored.
 
-A person moderates by calling the function, at any time:
-
-```bash
-naturali invoke-function \
-  --project-id "$PROJECT_ID" \
-  --function-id "$FUNCTION_ID" \
-  --input "{\"action\":\"play\",\"collection\":\"$COLLECTION_ID\",\"debate\":\"phones-1\",\"participant\":\"moderator\",\"move\":{\"type\":\"rule\",\"target\":\"s2\",\"verdict\":\"rejected\"}}"
-```
-
-`src/domain.ts` holds the roles, the moves and the four rounds.
+`src/domain.ts` holds the roles, the moves, the four rounds and the judgment.
 
 ## Limits
 
 - A collection item holds 64 KB, about 70 moves.
 - A task makes 50 automatic transitions in a row, which is 24 turns.
-- With fixed turns, whoever speaks last has an unanswered attack.
