@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { MAX_ATOMS } from '../src/index.js';
+import { MAX_ATOMS, pivots, truthTable } from '../src/index.js';
 import { run, wet } from './helpers.js';
 
 const argue = (claim: string, ...premises: string[]): [string, unknown] => [
@@ -246,5 +246,36 @@ describe('what stands', () => {
       s5: 'accepted',
       s1: 'accepted',
     });
+  });
+});
+
+describe('pivots', () => {
+  const of = (moves: [string, unknown][], statement = 's1') =>
+    pivots({
+      evaluator: truthTable,
+      graph: run(moves).discussion.graph,
+      statement,
+    }).map((node) => node.premise);
+
+  test('are the premises whose ruling changes the statement', () => {
+    expect(of([wet])).toEqual(['s2', 's3']);
+    expect(
+      of([wet, ['ana', { type: 'assert', claim: { text: 'Aside' } }]])
+    ).toEqual(['s2', 's3']);
+  });
+
+  test('leave out conclusions, and premises already ruled or taken back', () => {
+    expect(
+      of([
+        wet,
+        ['bia', attack('s2')],
+        ['judge', { type: 'rule', target: 's2', verdict: 'accepted' }],
+      ])
+    ).toEqual(['s3']);
+    expect(of([wet, ['ana', { type: 'retract', target: 's2' }]])).toEqual([]);
+  });
+
+  test('refuse a statement that does not exist', () => {
+    expect(() => of([wet], 's9')).toThrow('s9');
   });
 });
