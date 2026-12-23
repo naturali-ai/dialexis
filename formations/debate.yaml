@@ -1,0 +1,226 @@
+description: Two agents debate a topic. Code checks each move and computes what stands.
+parameters:
+  ProviderId:
+    description: The AI provider both agents use.
+  Model:
+    description: The model both agents use.
+resources:
+  Debates:
+    type: collection
+    properties:
+      name: dialexis-debates
+
+  StoreDebates:
+    type: policy
+    properties:
+      name: dialexis-store-debates
+      document:
+        statement:
+          - effect: Allow
+            action: ['collections:GetCollectionItem', 'collections:PutCollectionItem']
+            resource: [{ srn: Debates }]
+
+  Dialexis:
+    type: function
+    properties:
+      name: dialexis
+      description: Checks a move, records it and says what stands and who acts next.
+      timeout_seconds: 20
+      source: { file: ../packages/function/src/index.ts }
+      policy_ids: [{ ref: StoreDebates }]
+
+  # The debate comes from the task's context, so an agent cannot name another.
+  Next:
+    type: tool
+    properties:
+      name: dialexis-next
+      type: http
+      description: Says who acts next in the debate.
+      parameters:
+        type: object
+        properties:
+          action: { type: string }
+          collection: { type: string }
+          debate: { type: string }
+          topic: { type: string }
+          seen: { type: integer, nullable: true }
+        required: [action, collection, debate, topic]
+      preset_parameters:
+        action: next
+        collection: { ref: Debates }
+        debate: '{{context:debate}}'
+      execute:
+        url: { ref_attr: Dialexis.url }
+        auth: { type: tool_assertion }
+
+  ProMove:
+    type: tool
+    properties:
+      name: make-move-pro
+      type: http
+      description: &move_description >-
+        Makes your one move of this turn. A refused move answers
+        "accepted": false with the reason: fix it and call again.
+      parameters: &move_parameters
+        type: object
+        properties:
+          action: { type: string }
+          collection: { type: string }
+          debate: { type: string }
+          participant: { type: string }
+          move:
+            type: object
+            description: Send only the fields its type needs.
+            properties:
+              type:
+                type: string
+                enum: [assert, attack, defend, retract, reformulate, pass]
+                description: >-
+                  assert: claim, and premises. attack: target (a statement or
+                  argument id), claim, and premises. defend: target (an attack
+                  id), claim, and premises. retract: target. reformulate:
+                  target, statement.
+              target: { type: string, description: 'An id, such as s2, a1 or k1.' }
+              claim: &statement
+                type: object
+                description: >-
+                  Either { ref } with the id of an existing statement, or
+                  { text, formula } for a new one.
+                properties:
+                  ref: { type: string }
+                  text: { type: string }
+                  formula: { type: string }
+              premises: { type: array, items: *statement }
+              statement: *statement
+            required: [type]
+        required: [action, collection, debate, participant, move]
+      preset_parameters:
+        action: play
+        collection: { ref: Debates }
+        debate: '{{context:debate}}'
+        participant: pro
+      execute: &call
+        url: { ref_attr: Dialexis.url }
+        auth: { type: tool_assertion }
+
+  ConMove:
+    type: tool
+    properties:
+      name: make-move-con
+      type: http
+      description: *move_description
+      parameters: *move_parameters
+      preset_parameters:
+        action: play
+        collection: { ref: Debates }
+        debate: '{{context:debate}}'
+        participant: con
+      execute: *call
+
+  Pro:
+    type: agent
+    properties:
+      name: dialexis-pro
+      ai_provider_id: { param: ProviderId }
+      model: { param: Model }
+      max_steps: 5
+      tool_bindings: [{ tool_id: { ref: ProMove } }]
+      instructions: &rules |
+        You debate a topic. You are told your side and given the state of the
+        debate. Make exactly one move with your
+        tool, then answer with one short sentence saying what you did.
+
+        How it is judged, by code:
+        - A statement with no reasons stands until it is attacked.
+        - A conclusion stands while one of its arguments is logically valid and
+          all of that argument's premises stand.
+        - An attack works while its claim stands. Answer one by attacking its
+          claim, or with defend on the attack's id.
+
+        How to argue:
+        - Give each new statement a text and a propositional formula: names
+          joined by ! & | -> and parentheses, such as "rain -> wet". Reuse the
+          names already in the debate for the same propositions.
+        - The premises' formulas must entail the claim's formula: usually a fact
+          "p" and a rule "p -> q" for the claim "q".
+        - Attack the weakest premise your opponent depends on. Do not repeat a
+          point. If your side stands and nothing needs an answer, pass.
+        - Write the texts in the language of the topic. State no source or
+          figure you are not sure of.
+
+  Con:
+    type: agent
+    properties:
+      name: dialexis-con
+      ai_provider_id: { param: ProviderId }
+      model: { param: Model }
+      max_steps: 5
+      tool_bindings: [{ tool_id: { ref: ConMove } }]
+      instructions: *rules
+
+  # A task is one debate: `next` asks the code who acts, and each agent's state
+  # comes back to it, whether or not the agent made a move.
+  Debate:
+    type: workflow
+    properties:
+      name: dialexis-debate
+      payload_schema:
+        type: object
+        properties:
+          topic: { type: string }
+        required: [topic]
+      states:
+        - name: next
+          initial: true
+          on_enter:
+            dispatch:
+              kind: tool
+              tool_id: { ref: Next }
+              input_mapping:
+                topic: { var: task.payload.topic }
+                seen: { var: task.payload.moves }
+              payload_writes:
+                moves: { var: result.moves }
+                view: { var: result.view }
+                statements: { var: result.statements }
+            retry: { max_attempts: 3, backoff_seconds: 2 }
+            on_complete:
+              - { when: { var: result.finished }, transition: finish }
+              - { when: { '==': [{ var: result.next }, pro] }, transition: call_pro }
+              - { when: { '==': [{ var: result.next }, con] }, transition: call_con }
+        - name: pro
+          on_enter:
+            dispatch:
+              kind: agent
+              agent_id: { ref: Pro }
+              input_mapping:
+                prompt:
+                  cat:
+                    - "You are pro: you defend that the topic is true.\n\n"
+                    - { var: task.payload.view }
+            on_complete: [{ when: true, transition: turn_over }]
+            on_failure: turn_over
+        - name: con
+          on_enter:
+            dispatch:
+              kind: agent
+              agent_id: { ref: Con }
+              input_mapping:
+                prompt:
+                  cat:
+                    - "You are con: you defend that the topic is false.\n\n"
+                    - { var: task.payload.view }
+            on_complete: [{ when: true, transition: turn_over }]
+            on_failure: turn_over
+        - name: finished
+          terminal: true
+      transitions:
+        - { name: call_pro, from: [next], to: pro }
+        - { name: call_con, from: [next], to: con }
+        - { name: turn_over, from: [pro, con], to: next }
+        - { name: finish, from: [next], to: finished }
+
+outputs:
+  WorkflowId: { ref: Debate }
+  FunctionId: { ref: Dialexis }
+  CollectionId: { ref: Debates }

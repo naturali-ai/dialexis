@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 
 import { applyMove } from './apply.js';
 import { type MoveError, MoveRefused } from './errors.js';
