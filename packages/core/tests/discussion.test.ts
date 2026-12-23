@@ -46,6 +46,16 @@ describe('a refused move', () => {
       'ana',
       { type: 'formalize', target: 's1', formula: '?' },
     ],
+    [
+      'FORMULA_INVALID',
+      'ana',
+      { type: 'assert', claim: { text: 'A', formula: '!(p -> q)' } },
+    ],
+    [
+      'FORMULA_INVALID',
+      'ana',
+      { type: 'assert', claim: { text: 'A', formula: 'r -> !(p -> q) | s' } },
+    ],
     ['PARTICIPANT_UNKNOWN', 'eve', claim],
     [
       'MOVE_NOT_ALLOWED',

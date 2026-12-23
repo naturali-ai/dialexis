@@ -168,6 +168,9 @@ resources:
           names already in the debate for the same propositions.
         - The premises' formulas must entail the claim's formula: usually a fact
           "p" and a rule "p -> q" for the claim "q".
+        - To deny a rule "p -> q", attack it with your reason, such as an
+          exception or a better alternative, as a statement of its own. Never
+          write !(p -> q): it says that p is true and q is false.
         - Attack the weakest premise your opponent depends on. Do not repeat a
           point. If your side stands and nothing needs an answer, pass.
         - Write the texts in the language of the topic. State no source or
