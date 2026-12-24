@@ -88,6 +88,13 @@ describe('the truth table', () => {
   });
 });
 
+test.each(['p & !q', '!p -> q', '!(p & q)', 'p -> (q -> r)'])(
+  '%s is a formula the truth table takes',
+  (formula) => {
+    expect(truthTable.checkFormula(formula)).toBeNull();
+  }
+);
+
 describe('what stands', () => {
   test('a claim with no reasons stands until attacked', () => {
     const claim: [string, unknown] = [

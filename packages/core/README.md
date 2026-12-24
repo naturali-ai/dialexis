@@ -96,6 +96,10 @@ change its status. It tells whoever judges where to look.
 whole discussion. An argument is `unknown`, and so undecided, while one of its
 statements has no confirmed formula or when it uses more than 12 names.
 
+`!(p -> q)` is refused. It says that `p` is true and `q` is false, not that `q`
+does not follow from `p`: write `p & !q` to say the first, and attack the rule
+with a reason to say the second.
+
 Another logic is another `Evaluator`: check each argument your way and pass the
 result to `label`, which computes what stands.
 

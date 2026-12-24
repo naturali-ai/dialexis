@@ -71,11 +71,23 @@ const checkArgument = (graph: Graph, argument: Argument): ArgumentCheck => {
   return { validity: 'valid', reason: null, counterexample: null };
 };
 
+const deniesRule = (formula: Formula): boolean => {
+  if (formula.type === 'atom') return false;
+  if (formula.type === 'not') {
+    return formula.operand.type === 'implies' || deniesRule(formula.operand);
+  }
+  return deniesRule(formula.left) || deniesRule(formula.right);
+};
+
 /** Propositional logic: an argument is valid when no row of its table refutes it. */
 export const truthTable: Evaluator = {
   checkFormula: (formula) => {
     const parsed = parseFormula(formula);
-    return parsed.ok ? null : parsed.message;
+    if (!parsed.ok) return parsed.message;
+    // People write !(p -> q) for "q does not follow from p", which is weaker.
+    return deniesRule(parsed.formula)
+      ? '!(p -> q) says that p is true and q is false. If you mean that, write p & !q. If you only doubt the rule, attack it with your reason, as a statement of its own.'
+      : null;
   },
   evaluate: (graph) =>
     label({
