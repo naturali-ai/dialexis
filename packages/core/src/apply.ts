@@ -3,17 +3,19 @@ import {
   type Argument,
   type Attack,
   definitionOf,
+  type Evidence,
   type Graph,
   isArgued,
   type Statement,
 } from './graph.js';
 import { formulasOf, type Move, type StatementInput } from './moves.js';
 
-type Kind = 'statement' | 'argument' | 'attack';
+type Kind = 'statement' | 'argument' | 'attack' | 'evidence';
 type Node =
   | { kind: 'statement'; node: Statement }
   | { kind: 'argument'; node: Argument }
-  | { kind: 'attack'; node: Attack };
+  | { kind: 'attack'; node: Attack }
+  | { kind: 'evidence'; node: Evidence };
 
 const find = (graph: Graph, id: string): Node | undefined => {
   const statement = graph.statements.find((node) => node.id === id);
@@ -22,6 +24,8 @@ const find = (graph: Graph, id: string): Node | undefined => {
   if (argument) return { kind: 'argument', node: argument };
   const attack = graph.attacks.find((node) => node.id === id);
   if (attack) return { kind: 'attack', node: attack };
+  const evidence = graph.evidence.find((node) => node.id === id);
+  if (evidence) return { kind: 'evidence', node: evidence };
   return undefined;
 };
 
@@ -70,11 +74,11 @@ const requireAuthor = (
   }
 };
 
-const requireOpen = (statement: Statement) => {
-  if (statement.ruling) {
+const requireOpen = (node: Statement | Evidence) => {
+  if (node.ruling) {
     throw new MoveRefused({
       code: 'STATEMENT_RULED',
-      message: `"${statement.id}" was ruled ${statement.ruling} and is closed until it is ruled open.`,
+      message: `"${node.id}" was ruled ${node.ruling} and is closed until it is ruled open.`,
     });
   }
 };
@@ -111,7 +115,8 @@ const addStatement = (args: {
     // Whoever writes both the text and the formula is the author who confirms it.
     formula: input.formula ? { text: input.formula, confirmed: true } : null,
     defines,
-    evidence: [],
+    contested_by: [],
+    burden: 'author',
     ruling: null,
     retracted: false,
     reformulates,
@@ -218,6 +223,7 @@ const retract = (graph: Graph, id: string): Graph => {
     statements: mark(graph.statements),
     arguments: mark(graph.arguments),
     attacks: mark(graph.attacks),
+    evidence: mark(graph.evidence),
   };
 };
 
@@ -242,7 +248,7 @@ const reformulate = (args: {
   return {
     created: added.created,
     graph: {
-      statements: reworded.statements,
+      ...reworded,
       arguments: reworded.arguments.map((node) => ({
         ...node,
         premises: node.premises.map(swap),
@@ -286,13 +292,97 @@ const requireUnused = (args: {
   }
 };
 
-const requireNoFormula = (statement: Statement) => {
+const refuseDefinition = (statement: Statement, instead: string) => {
   if (statement.defines !== null) {
     throw new MoveRefused({
       code: 'NODE_KIND_WRONG',
-      message: `"${statement.id}" is a definition, which takes no formula.`,
+      message: `"${statement.id}" is a definition: ${instead}.`,
     });
   }
+};
+
+const NO_FORMULA = 'it takes no formula';
+
+/** A statement that evidence can settle: neither a definition nor argued. */
+const provable = (graph: Graph, id: string): Statement => {
+  const statement = liveStatement(graph, id);
+  refuseDefinition(statement, 'attack it instead');
+  requirePremise(graph, statement);
+  return statement;
+};
+
+const requirePremise = (graph: Graph, statement: Statement) => {
+  if (isArgued(graph, statement)) {
+    throw new MoveRefused({
+      code: 'STATEMENT_ARGUED',
+      message: `"${statement.id}" is a conclusion: act on its premises, and its status is computed.`,
+    });
+  }
+};
+
+const contest = (args: {
+  graph: Graph;
+  author: string;
+  targets: string[];
+}): Graph =>
+  [...new Set(args.targets)].reduce((graph, id) => {
+    const target = provable(graph, id);
+    requireOpen(target);
+    if (target.author === args.author) {
+      throw new MoveRefused({
+        code: 'NOTHING_TO_DO',
+        message: `"${id}" is yours: retract it instead.`,
+      });
+    }
+    if (target.contested_by.includes(args.author)) {
+      throw new MoveRefused({
+        code: 'NOTHING_TO_DO',
+        message: `You already contest "${id}".`,
+      });
+    }
+    return patchStatement(graph, id, {
+      contested_by: [...target.contested_by, args.author],
+    });
+  }, args.graph);
+
+const attachEvidence = (args: {
+  graph: Graph;
+  author: string;
+  targets: string[];
+  evidence: { ref: string } | { text: string; source: string };
+}): Step => {
+  const { graph, author, evidence } = args;
+  const targets = [...new Set(args.targets)];
+  for (const id of targets) provable(graph, id);
+  if ('ref' in evidence) {
+    const { node } = live({ graph, id: evidence.ref, kinds: ['evidence'] });
+    return {
+      graph: {
+        ...graph,
+        evidence: graph.evidence.map((item) =>
+          item.id === node.id
+            ? {
+                ...item,
+                supports: [...new Set([...item.supports, ...targets])],
+              }
+            : item
+        ),
+      },
+      created: [],
+    };
+  }
+  const added: Evidence = {
+    id: `e${graph.evidence.length + 1}`,
+    author,
+    ...evidence,
+    supports: targets,
+    ruling: null,
+    retracted: false,
+  };
+  return {
+    graph: { ...graph, evidence: [...graph.evidence, added] },
+    created: [added.id],
+  };
 };
 
 const addDefinitions = (args: {
@@ -348,7 +438,7 @@ const change = (args: {
       live({
         graph,
         id: move.target,
-        kinds: ['statement', 'argument', 'attack'],
+        kinds: ['statement', 'argument', 'attack', 'evidence'],
       });
       return unchanged;
 
@@ -372,9 +462,11 @@ const change = (args: {
       const target = live({
         graph,
         id: move.target,
-        kinds: ['statement', 'argument'],
+        kinds: ['statement', 'argument', 'evidence'],
       });
-      if (target.kind === 'statement') requireOpen(target.node);
+      if (target.kind === 'statement' || target.kind === 'evidence') {
+        requireOpen(target.node);
+      }
       return addAttack({ ...move, graph, author, premises: move.premises });
     }
 
@@ -386,7 +478,7 @@ const change = (args: {
       const target = live({
         graph,
         id: move.target,
-        kinds: ['statement', 'argument', 'attack'],
+        kinds: ['statement', 'argument', 'attack', 'evidence'],
       });
       requireAuthor(target.node, author);
       if (target.kind === 'statement') {
@@ -399,14 +491,14 @@ const change = (args: {
       const old = liveStatement(graph, move.target);
       requireAuthor(old, author);
       requireOpen(old);
-      if (move.statement.formula) requireNoFormula(old);
+      if (move.statement.formula) refuseDefinition(old, NO_FORMULA);
       requireUnused({ graph, definition: old, namesIn, except: author });
       return reformulate({ graph, author, old, input: move.statement });
     }
 
     case 'formalize': {
       const target = liveStatement(graph, move.target);
-      requireNoFormula(target);
+      refuseDefinition(target, NO_FORMULA);
       requireOpen(target);
       if (target.formula?.confirmed && target.author !== author) {
         throw new MoveRefused({
@@ -439,28 +531,45 @@ const change = (args: {
       };
     }
 
-    case 'attach_evidence': {
-      const target = liveStatement(graph, move.target);
+    case 'contest':
       return {
-        graph: patchStatement(graph, target.id, {
-          evidence: [...target.evidence, move.evidence],
-        }),
+        graph: contest({ graph, author, targets: move.targets }),
+        created: [],
+      };
+
+    case 'attach_evidence':
+      return attachEvidence({ ...move, graph, author });
+
+    case 'assign_burden': {
+      const target = provable(graph, move.target);
+      requireOpen(target);
+      return {
+        graph: patchStatement(graph, target.id, { burden: move.burden }),
         created: [],
       };
     }
 
     case 'rule': {
-      const target = liveStatement(graph, move.target);
-      if (isArgued(graph, target)) {
-        throw new MoveRefused({
-          code: 'STATEMENT_ARGUED',
-          message: `"${target.id}" is a conclusion: rule on its premises, and its status is computed.`,
-        });
+      const target = live({
+        graph,
+        id: move.target,
+        kinds: ['statement', 'evidence'],
+      });
+      const ruling = move.verdict === 'open' ? null : move.verdict;
+      if (target.kind === 'evidence') {
+        return {
+          graph: {
+            ...graph,
+            evidence: graph.evidence.map((node) =>
+              node.id === move.target ? { ...node, ruling } : node
+            ),
+          },
+          created: [],
+        };
       }
+      requirePremise(graph, target.node as Statement);
       return {
-        graph: patchStatement(graph, target.id, {
-          ruling: move.verdict === 'open' ? null : move.verdict,
-        }),
+        graph: patchStatement(graph, move.target, { ruling }),
         created: [],
       };
     }

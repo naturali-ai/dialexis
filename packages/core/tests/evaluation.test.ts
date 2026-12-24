@@ -262,7 +262,7 @@ describe('pivots', () => {
       evaluator: truthTable,
       graph: run(moves).discussion.graph,
       statement,
-    }).map((node) => node.premise);
+    }).map((node) => node.node);
 
   test('are the premises whose ruling changes the statement', () => {
     expect(of([wet])).toEqual(['s2', 's3']);
@@ -334,7 +334,7 @@ describe('definitions', () => {
     expect(
       pivots({ evaluator: truthTable, graph, statement: 's1' })
     ).toContainEqual({
-      premise: 'd1',
+      node: 'd1',
       accepted: 'supported',
       rejected: 'unsupported',
     });

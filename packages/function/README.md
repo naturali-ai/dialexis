@@ -39,8 +39,8 @@ Read the task to follow it: `payload.view` is the debate as text,
 ## Judge it
 
 After four rounds the task waits in `judgment` for a person, because whoever
-speaks last has an unanswered attack. `payload.pivots` lists the premises that
-decide the thesis, with what it becomes under each ruling.
+speaks last has an unanswered attack. `payload.pivots` lists what
+decides the thesis, with what it becomes under each ruling.
 
 Rule on as many as you need. Each answer has the thesis and the pivots
 recomputed:

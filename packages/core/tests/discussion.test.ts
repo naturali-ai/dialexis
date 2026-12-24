@@ -29,7 +29,7 @@ describe('a refused move', () => {
     [
       'MOVE_INVALID',
       'ana',
-      { type: 'attach_evidence', target: 's1', evidence: { text: 'x' } },
+      { type: 'attach_evidence', targets: ['s1'], evidence: { text: 'x' } },
     ],
     [
       'FORMULA_INVALID',
@@ -327,7 +327,7 @@ describe('the event log', () => {
       'ana',
       {
         type: 'attach_evidence',
-        target: 's3',
+        targets: ['s3'],
         evidence: { text: 'Photo', source: 'https://example.com' },
       },
     ],

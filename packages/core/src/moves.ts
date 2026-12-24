@@ -2,6 +2,7 @@ import * as z from 'zod';
 
 const text = z.string().trim().min(1).max(4000);
 const id = z.string().min(1).max(40);
+const targets = z.array(id).min(1).max(50);
 const formula = z.string().trim().min(1).max(1000);
 
 /** What each new name in the move's formulas means. */
@@ -34,7 +35,7 @@ export const moveSchema = z.discriminatedUnion('type', [
       premises: premises.optional(),
       define,
     })
-    .describe('Defeat a statement, or the step of an argument, with a claim.'),
+    .describe('Defeat a statement, an evidence or an argument with a claim.'),
   z
     .strictObject({
       type: z.literal('defend'),
@@ -46,7 +47,7 @@ export const moveSchema = z.discriminatedUnion('type', [
     .describe('Answer an attack with a claim of why it does not hold.'),
   z
     .strictObject({ type: z.literal('retract'), target: id })
-    .describe('Take back a statement, argument or attack of your own.'),
+    .describe('Take back a node of your own.'),
   z
     .strictObject({
       type: z.literal('reformulate'),
@@ -63,18 +64,38 @@ export const moveSchema = z.discriminatedUnion('type', [
     .describe('Confirm the formula of a statement of your own.'),
   z
     .strictObject({
-      type: z.literal('attach_evidence'),
-      target: id,
-      evidence: z.strictObject({ text, source: text }),
+      type: z.literal('contest'),
+      targets,
     })
-    .describe('Attach evidence, with its source, to a statement.'),
+    .describe(
+      'Deny statements without a claim: whoever has to prove them must.'
+    ),
+  z
+    .strictObject({
+      type: z.literal('attach_evidence'),
+      targets,
+      evidence: z.union([
+        z.strictObject({ ref: id }),
+        z.strictObject({ text, source: text }),
+      ]),
+    })
+    .describe('Give evidence, with its source, for statements.'),
+  z
+    .strictObject({
+      type: z.literal('assign_burden'),
+      target: id,
+      burden: z.enum(['author', 'opponent']),
+    })
+    .describe('Decide who has to prove a statement once it is contested.'),
   z
     .strictObject({
       type: z.literal('rule'),
       target: id,
       verdict: z.enum(['accepted', 'rejected', 'open']),
     })
-    .describe('Decide a premise, or open again one that was decided.'),
+    .describe(
+      'Decide a premise or an evidence, or open again one that was decided.'
+    ),
   z
     .strictObject({ type: z.literal('ask'), target: id, text })
     .describe('Ask about a node without changing the graph.'),

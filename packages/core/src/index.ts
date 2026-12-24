@@ -29,6 +29,7 @@ export {
 export type {
   Argument,
   Attack,
+  Burden,
   Evidence,
   Formalization,
   Graph,
@@ -50,3 +51,4 @@ export {
   turns,
 } from './protocol.js';
 export { MAX_ATOMS, truthTable } from './truthTable.js';
+export { unproven, type Unproven } from './unproven.js';

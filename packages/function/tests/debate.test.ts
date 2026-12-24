@@ -127,8 +127,8 @@ test('the moderator settles the last attack, and the thesis is recomputed', asyn
     next: 'moderator',
     claim: { id: 's1', status: 'unsupported' },
     pivots: [
-      { premise: 's2', accepted: 'supported', rejected: 'unsupported' },
-      { premise: 's4', accepted: 'unsupported', rejected: 'supported' },
+      { node: 's2', accepted: 'supported', rejected: 'unsupported' },
+      { node: 's4', accepted: 'unsupported', rejected: 'supported' },
     ],
   });
   const ruled = await play(store, 'moderator', {

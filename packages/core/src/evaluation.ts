@@ -1,4 +1,10 @@
-import { definitionOf, type Graph, isArgued } from './graph.js';
+import {
+  definitionOf,
+  evidenceFor,
+  type Graph,
+  isArgued,
+  owesProof,
+} from './graph.js';
 
 /**
  * `unsupported` says that these arguments do not carry it, not that it is
@@ -19,6 +25,7 @@ export type Evaluation = {
   statements: Record<string, Status>;
   arguments: Record<string, ArgumentCheck & { status: Status }>;
   attacks: Record<string, Status>;
+  evidence: Record<string, Status>;
 };
 
 export type Evaluator = {
@@ -95,6 +102,15 @@ export const label = (args: {
           ? 'unsupported'
           : all([of(node.claim), ...unattacked(node.id)]),
     ]),
+    ...graph.evidence.map((node): [string, () => Status] => [
+      node.id,
+      () =>
+        node.retracted
+          ? 'unsupported'
+          : node.ruling
+            ? OF_RULING[node.ruling]
+            : all(unattacked(node.id)),
+    ]),
     ...graph.arguments.map((node): [string, () => Status] => [
       node.id,
       () =>
@@ -122,7 +138,9 @@ export const label = (args: {
           return all([
             ...(isArgued(graph, node)
               ? [any(support.map((item) => of(item.id)))]
-              : []),
+              : owesProof(node)
+                ? [any(evidenceFor(graph, node.id).map((item) => of(item.id)))]
+                : []),
             ...definitions.map((id) => of(id)),
             ...unattacked(node.id),
           ]);
@@ -162,6 +180,9 @@ export const label = (args: {
     ),
     attacks: Object.fromEntries(
       graph.attacks.map((node) => [node.id, of(node.id)])
+    ),
+    evidence: Object.fromEntries(
+      graph.evidence.map((node) => [node.id, of(node.id)])
     ),
   };
 };
