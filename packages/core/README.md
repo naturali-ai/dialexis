@@ -4,6 +4,13 @@ The core of [Dialexis](https://github.com/naturali-ai/dialexis): a library with
 no I/O. It takes a proposed move, checks it, records it, updates the argument
 graph, computes what stands and says who acts next.
 
+```bash
+npm install @naturali/dialexis
+```
+
+New here? [How it works](https://github.com/naturali-ai/dialexis#how-it-works)
+follows one discussion from start to end. This page is the reference.
+
 ```ts
 import { type Domain, play, start, truthTable, turns } from '@naturali/dialexis';
 

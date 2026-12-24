@@ -1,0 +1,94 @@
+name: Release
+
+# Every push to main releases @naturali/dialexis when its commits ask for one:
+# the conventional-commit titles touching the package since its last version
+# change pick the bump (.github/scripts/nextVersion.mjs). A version in
+# package.json that npm lacks is published as is. npm authenticates this
+# workflow by OIDC (its trusted publisher), so no token is stored; the filename
+# is part of that trust and cannot change.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      # No pnpm cache: a push that releases nothing installs nothing, and
+      # setup-node fails saving a store that does not exist.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Pick the version
+        id: version
+        working-directory: packages/core
+        run: |
+          set -euo pipefail
+          # The tag counts too: the registry's read of a version lags its
+          # publish, so a release right after another would publish it again.
+          published() {
+            git rev-parse -q --verify "refs/tags/v$1" >/dev/null ||
+              [ "$(curl -s -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/@naturali%2fdialexis/$1")" = 200 ]
+          }
+          CURRENT=$(node -p "require('./package.json').version")
+          if ! published "$CURRENT"; then
+            NEXT=$CURRENT
+          else
+            SINCE=$(git log -1 --format=%H -G'"version"' -- package.json)
+            NEXT=$(git log -z --format=%B "$SINCE..HEAD" -- . \
+              | node ../../.github/scripts/nextVersion.mjs "$CURRENT")
+          fi
+          echo "current=$CURRENT" >> "$GITHUB_OUTPUT"
+          echo "next=$NEXT" >> "$GITHUB_OUTPUT"
+          echo "publish=$([ -n "$NEXT" ] && ! published "$NEXT" && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "Release: ${NEXT:-none} (package.json $CURRENT)"
+      - if: steps.version.outputs.next != ''
+        run: pnpm install --frozen-lockfile
+      - name: Set the version
+        if: steps.version.outputs.next != steps.version.outputs.current && steps.version.outputs.next != ''
+        working-directory: packages/core
+        run: npm version "${{ steps.version.outputs.next }}" --no-git-tag-version
+      - if: steps.version.outputs.publish == 'true'
+        run: pnpm lint && pnpm typecheck && pnpm test
+      - if: steps.version.outputs.publish == 'true'
+        run: pnpm --filter @naturali/dialexis build
+      - name: Publish
+        if: steps.version.outputs.publish == 'true'
+        working-directory: packages/core
+        # Trusted publishing needs npm 11.5.1 or later.
+        run: |
+          npm install -g npm@^11.5.1
+          npm publish --access public --provenance
+      # A push by this workflow's token starts no other workflow, so the bump
+      # commit releases nothing. Published first: a failed publish bumps nothing.
+      - name: Commit the version and tag it
+        if: steps.version.outputs.next != ''
+        env:
+          VERSION: ${{ steps.version.outputs.next }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git diff --quiet -- packages/core/package.json; then
+            git commit -m "chore(release): @naturali/dialexis v$VERSION" -- packages/core/package.json
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
+          if ! git ls-remote --exit-code --tags origin "v$VERSION" >/dev/null; then
+            git tag "v$VERSION"
+            git push origin "v$VERSION"
+          fi
