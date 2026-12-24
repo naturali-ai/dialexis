@@ -33,6 +33,11 @@ export type Evaluator = {
   checkFormula: (formula: string) => string | null;
   /** The names a formula uses; none when it cannot be read. */
   namesIn: (formula: string) => string[];
+  /**
+   * Whether a formula says what follows from what, as a law does, or what is
+   * the case. `mixed` does both, and is refused.
+   */
+  formOf: (formula: string) => 'law' | 'fact' | 'mixed';
   evaluate: (graph: Graph) => Evaluation;
 };
 

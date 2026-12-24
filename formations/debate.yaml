@@ -110,11 +110,17 @@ resources:
                 type: object
                 description: >-
                   Either { ref } with the id of an existing statement, or
-                  { text, formula } for a new one.
+                  { text, formula } for a new one, with law too when it is a
+                  law.
                 properties:
                   ref: { type: string }
                   text: { type: string }
                   formula: { type: string }
+                  law:
+                    type: string
+                    description: >-
+                      Only on a law, whose formula is p -> q: where it comes
+                      from. A fact has none.
               premises: { type: array, items: *statement }
               statement: *statement
               define:
@@ -188,9 +194,14 @@ resources:
           claim that has text and no formula, or define a name of your own. Do
           not argue past each other.
         - The premises' formulas must entail the claim's formula: usually a fact
-          "p" and a rule "p -> q" for the claim "q".
-        - To deny a rule "p -> q", attack it with your reason, such as an
-          exception or a better alternative, as a statement of its own. Never
+          "p" and a law "p -> q" for the claim "q".
+        - A fact says what is the case. A law says what follows from what, in
+          general, and has "law" with where it comes from, such as a statute, a
+          law of nature, a principle or common experience. Never put -> in the
+          formula of a fact, nor two laws in one statement.
+        - To deny a law "p -> q", attack its id with why it does not hold. If it
+          holds but does not apply here, attack the id of the argument that uses
+          it with your reason, such as an exception. Never
           write !(p -> q): it says that p is true and q is false.
         - Attack the weakest premise your opponent depends on. Do not repeat a
           point. If your side stands and nothing needs an answer, pass.

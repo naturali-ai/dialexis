@@ -155,7 +155,7 @@ describe('evidence', () => {
       pivots({ evaluator: truthTable, graph, statement: 's1' }).map(
         (item) => item.node
       )
-    ).toEqual(['s2', 's3', 'e1']);
+    ).toEqual(['s2', 's3', 'l1', 'e1']);
   });
 });
 

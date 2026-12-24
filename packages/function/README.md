@@ -52,7 +52,8 @@ naturali invoke-function \
   --input "{\"action\":\"play\",\"collection\":\"$COLLECTION_ID\",\"debate\":\"phones-1\",\"participant\":\"moderator\",\"move\":{\"type\":\"rule\",\"target\":\"s2\",\"verdict\":\"rejected\"}}"
 ```
 
-A definition, such as `d1`, is ruled on like a premise.
+A law, such as `l1`, and a definition, such as `d1`, are ruled on like a
+premise.
 
 Then end the debate:
 

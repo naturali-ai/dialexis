@@ -36,7 +36,11 @@ const result = play({
     type: 'assert',
     claim: { text: 'It rained', formula: 'rain' },
     premises: [
-      { text: 'If it rains, the ground gets wet', formula: 'rain -> wet' },
+      {
+        text: 'If it rains, the ground gets wet',
+        formula: 'rain -> wet',
+        law: 'Common experience',
+      },
       { text: 'The ground is wet', formula: 'wet' },
     ],
   },
@@ -109,8 +113,43 @@ statements has no confirmed formula or when it uses more than 12 names.
 does not follow from `p`: write `p & !q` to say the first, and attack the rule
 with a reason to say the second.
 
-Another logic is another `Evaluator`: check each argument your way and pass the
-result to `label`, which computes what stands.
+Another logic is another `Evaluator`: say which formulas are laws (`formOf`),
+check each argument your way and pass the result to `label`, which computes what stands.
+
+## Laws and facts
+
+A fact says what is the case: "he fell". A law says what follows from what, in
+general: "what has no support falls". It can be a law of nature, an article of a
+code, a policy or common experience. A conclusion usually needs both.
+
+```ts
+const premises = [
+  { text: 'He had no support', formula: 'no_support' },
+  {
+    text: 'What has no support falls',
+    formula: 'no_support -> falls',
+    law: 'Law of gravity',
+  },
+];
+```
+
+| | Fact | Law |
+| --- | --- | --- |
+| Id | `s1` | `l1` |
+| Formula | says what is the case, or none | `p -> q`, always |
+| `law` | none | where it comes from |
+| Contested with no reason | has to be proved | refused: nobody has to prove a law |
+| How to answer it | `contest`, or `attack` with a reason | `attack` with a reason |
+
+- Neither passes for the other: a formula with `->` and no `law` is refused, and
+  so is a `law` whose formula has no `->`.
+- Attack the law (`l1`) when it does not hold, such as one that was repealed: it
+  falls wherever it is used. Attack the argument (`a1`) when the law holds but
+  does not apply here, such as an exception.
+- What a word of a law covers is a definition, to be attacked and ruled on.
+
+The core checks that a law has a source, not that the source exists or says so.
+An application that needs that supplies the laws itself.
 
 ## Proof
 
@@ -125,8 +164,8 @@ made it has to prove it. `assign_burden` with `opponent` puts the proof on the
 other side: contesting that statement changes nothing, and it falls only to an
 attack.
 
-`unproven` answers what is still to be proved, and by whom. A conclusion is not
-contested nor given evidence: act on its premises. The core does not weigh
+`unproven` answers what is still to be proved, and by whom. A conclusion, a
+law and a definition are not contested nor given evidence. The core does not weigh
 evidence: whoever judges does, with `rule`.
 
 ## Questions

@@ -79,6 +79,20 @@ const deniesRule = (formula: Formula): boolean => {
   return deniesRule(formula.left) || deniesRule(formula.right);
 };
 
+const hasConditional = (formula: Formula): boolean => {
+  if (formula.type === 'atom') return false;
+  if (formula.type === 'implies') return true;
+  return formula.type === 'not'
+    ? hasConditional(formula.operand)
+    : hasConditional(formula.left) || hasConditional(formula.right);
+};
+
+const formOf: Evaluator['formOf'] = (formula) => {
+  const parsed = parseFormula(formula);
+  if (!parsed.ok || !hasConditional(parsed.formula)) return 'fact';
+  return parsed.formula.type === 'implies' ? 'law' : 'mixed';
+};
+
 const namesIn = (formula: string): string[] => {
   const parsed = parseFormula(formula);
   return parsed.ok ? [...atomsOf(parsed.formula)] : [];
@@ -87,6 +101,7 @@ const namesIn = (formula: string): string[] => {
 /** Propositional logic: an argument is valid when no row of its table refutes it. */
 export const truthTable: Evaluator = {
   namesIn,
+  formOf,
   checkFormula: (formula) => {
     const parsed = parseFormula(formula);
     if (!parsed.ok) return parsed.message;

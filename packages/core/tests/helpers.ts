@@ -70,7 +70,7 @@ export const refusal = (
   return result.error.code;
 };
 
-/** s1: ground is wet; s2: rain; s3: rain -> wet; a1: s2, s3 give s1. */
+/** s1: ground is wet; s2: rain; s3: no roof; l1: s2 and s3 wet it; a1: all give s1. */
 export const wet: [string, unknown] = [
   'ana',
   {
@@ -78,7 +78,12 @@ export const wet: [string, unknown] = [
     claim: { text: 'The ground is wet', formula: 'wet' },
     premises: [
       { text: 'It rained', formula: 'rain' },
-      { text: 'If it rains, the ground gets wet', formula: 'rain -> wet' },
+      { text: 'There is no roof', formula: 'open_air' },
+      {
+        text: 'Rain wets the ground with no roof over it',
+        formula: 'rain & open_air -> wet',
+        law: 'Common experience',
+      },
     ],
   },
 ];

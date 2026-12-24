@@ -28,6 +28,11 @@ export type Statement = {
   formula: Formalization | null;
   /** The name used in formulas whose meaning `text` gives, in a definition. */
   defines: string | null;
+  /**
+   * Where a law comes from; `null` on what is not a law. A law says what follows
+   * from what, in general; a fact says what is the case.
+   */
+  law: string | null;
   /** Who denied it. A contested statement needs evidence, unless it is argued. */
   contested_by: string[];
   /** Who has to prove it once contested: its author, or whoever contests it. */
