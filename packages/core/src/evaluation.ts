@@ -1,7 +1,10 @@
-import { type Graph, isArgued } from './graph.js';
+import { definitionOf, type Graph, isArgued } from './graph.js';
 
-/** `undecided` is what the graph does not settle, such as a mutual attack. */
-export type Status = 'accepted' | 'rejected' | 'undecided';
+/**
+ * `unsupported` says that these arguments do not carry it, not that it is
+ * false. `undecided` is what they do not settle, such as a mutual attack.
+ */
+export type Status = 'supported' | 'unsupported' | 'undecided';
 
 export type ArgumentCheck = {
   /** Whether the premises give the conclusion; `unknown` when it cannot be told. */
@@ -21,28 +24,30 @@ export type Evaluation = {
 export type Evaluator = {
   /** Why a formula cannot be read, or `null` when it can. */
   checkFormula: (formula: string) => string | null;
+  /** The names a formula uses; none when it cannot be read. */
+  namesIn: (formula: string) => string[];
   evaluate: (graph: Graph) => Evaluation;
 };
 
 const all = (statuses: Status[]): Status =>
-  statuses.includes('rejected')
-    ? 'rejected'
+  statuses.includes('unsupported')
+    ? 'unsupported'
     : statuses.includes('undecided')
       ? 'undecided'
-      : 'accepted';
+      : 'supported';
 
 const any = (statuses: Status[]): Status =>
-  statuses.includes('accepted')
-    ? 'accepted'
+  statuses.includes('supported')
+    ? 'supported'
     : statuses.includes('undecided')
       ? 'undecided'
-      : 'rejected';
+      : 'unsupported';
 
 const not = (status: Status): Status =>
-  status === 'accepted'
-    ? 'rejected'
-    : status === 'rejected'
-      ? 'accepted'
+  status === 'supported'
+    ? 'unsupported'
+    : status === 'unsupported'
+      ? 'supported'
       : 'undecided';
 
 const groupBy = <T>(items: T[], key: (item: T) => string) => {
@@ -55,9 +60,11 @@ const groupBy = <T>(items: T[], key: (item: T) => string) => {
   return groups;
 };
 
+const OF_RULING = { accepted: 'supported', rejected: 'unsupported' } as const;
+
 const OF_VALIDITY = {
-  valid: 'accepted',
-  invalid: 'rejected',
+  valid: 'supported',
+  invalid: 'unsupported',
   unknown: 'undecided',
 } as const;
 
@@ -69,8 +76,9 @@ const OF_VALIDITY = {
 export const label = (args: {
   graph: Graph;
   checks: Record<string, ArgumentCheck>;
+  namesIn: Evaluator['namesIn'];
 }): Evaluation => {
-  const { graph, checks } = args;
+  const { graph, checks, namesIn } = args;
   const statuses = new Map<string, Status>();
   const of = (id: string): Status => statuses.get(id) ?? 'undecided';
 
@@ -84,36 +92,43 @@ export const label = (args: {
       node.id,
       () =>
         node.retracted
-          ? 'rejected'
+          ? 'unsupported'
           : all([of(node.claim), ...unattacked(node.id)]),
     ]),
     ...graph.arguments.map((node): [string, () => Status] => [
       node.id,
       () =>
         node.retracted
-          ? 'rejected'
+          ? 'unsupported'
           : all([
               OF_VALIDITY[checks[node.id]?.validity ?? 'unknown'],
               ...node.premises.map(of),
               ...unattacked(node.id),
             ]),
     ]),
-    ...graph.statements.map((node): [string, () => Status] => [
-      node.id,
-      () => {
-        if (node.retracted || node.reformulated_by) return 'rejected';
-        if (node.ruling) return node.ruling;
-        // A claim with no reasons stands until attacked. One its author ever
-        // argued needs an argument that holds, a retracted one not counting.
-        const support = argumentsFor.get(node.id) ?? [];
-        return all([
-          ...(isArgued(graph, node)
-            ? [any(support.map((item) => of(item.id)))]
-            : []),
-          ...unattacked(node.id),
-        ]);
-      },
-    ]),
+    ...graph.statements.map((node): [string, () => Status] => {
+      // What is said with a name goes down with the definition of the name.
+      const definitions = (node.formula ? namesIn(node.formula.text) : [])
+        .map((name) => definitionOf(graph, name)?.id)
+        .filter((id) => id !== undefined);
+      return [
+        node.id,
+        () => {
+          if (node.retracted || node.reformulated_by) return 'unsupported';
+          if (node.ruling) return OF_RULING[node.ruling];
+          // A claim with no reasons stands until attacked. One its author ever
+          // argued needs an argument that holds, a retracted one not counting.
+          const support = argumentsFor.get(node.id) ?? [];
+          return all([
+            ...(isArgued(graph, node)
+              ? [any(support.map((item) => of(item.id)))]
+              : []),
+            ...definitions.map((id) => of(id)),
+            ...unattacked(node.id),
+          ]);
+        },
+      ];
+    }),
   ];
 
   for (let changed = true; changed; ) {

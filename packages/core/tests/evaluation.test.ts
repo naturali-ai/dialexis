@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { MAX_ATOMS, pivots, truthTable } from '../src/index.js';
-import { run, wet } from './helpers.js';
+import { open, refusal, run, wet } from './helpers.js';
 
 const argue = (claim: string, ...premises: string[]): [string, unknown] => [
   'ana',
@@ -24,12 +24,12 @@ describe('the truth table', () => {
       validity: 'valid',
       reason: null,
       counterexample: null,
-      status: 'accepted',
+      status: 'supported',
     });
     expect(evaluation.statements).toEqual({
-      s1: 'accepted',
-      s2: 'accepted',
-      s3: 'accepted',
+      s1: 'supported',
+      s2: 'supported',
+      s3: 'supported',
     });
   });
 
@@ -38,9 +38,9 @@ describe('the truth table', () => {
     expect(evaluation.arguments['a1']).toMatchObject({
       validity: 'invalid',
       counterexample: { rain: false, wet: true },
-      status: 'rejected',
+      status: 'unsupported',
     });
-    expect(evaluation.statements['s1']).toBe('rejected');
+    expect(evaluation.statements['s1']).toBe('unsupported');
   });
 
   test('contradictory premises prove nothing', () => {
@@ -101,31 +101,31 @@ describe('what stands', () => {
       'ana',
       { type: 'assert', claim: { text: 'A' } },
     ];
-    expect(run([claim]).evaluation.statements['s1']).toBe('accepted');
+    expect(run([claim]).evaluation.statements['s1']).toBe('supported');
     expect(run([claim, ['bia', attack('s1')]]).evaluation.statements).toEqual({
-      s1: 'rejected',
-      s2: 'accepted',
+      s1: 'unsupported',
+      s2: 'supported',
     });
   });
 
   test('an attack on a premise brings the conclusion down', () => {
     const { evaluation } = run([wet, ['bia', attack('s2')]]);
     expect(evaluation.statements).toMatchObject({
-      s2: 'rejected',
-      s1: 'rejected',
+      s2: 'unsupported',
+      s1: 'unsupported',
     });
     expect(evaluation.arguments['a1']).toMatchObject({
       validity: 'valid',
-      status: 'rejected',
+      status: 'unsupported',
     });
   });
 
   test('an attack on the argument leaves its premises standing', () => {
     const { evaluation } = run([wet, ['bia', attack('a1')]]);
     expect(evaluation.statements).toMatchObject({
-      s1: 'rejected',
-      s2: 'accepted',
-      s3: 'accepted',
+      s1: 'unsupported',
+      s2: 'supported',
+      s3: 'supported',
     });
   });
 
@@ -137,8 +137,8 @@ describe('what stands', () => {
     ['attacking its claim', attack('s4')],
   ])('%s restores what it had defeated', (_, answer) => {
     const { evaluation } = run([wet, ['bia', attack('s2')], ['ana', answer]]);
-    expect(evaluation.attacks['k1']).toBe('rejected');
-    expect(evaluation.statements['s1']).toBe('accepted');
+    expect(evaluation.attacks['k1']).toBe('unsupported');
+    expect(evaluation.statements['s1']).toBe('supported');
   });
 
   test('an attack whose own argument is invalid has no effect', () => {
@@ -152,8 +152,8 @@ describe('what stands', () => {
         },
       ],
     ]);
-    expect(evaluation.attacks['k1']).toBe('rejected');
-    expect(evaluation.statements['s1']).toBe('accepted');
+    expect(evaluation.attacks['k1']).toBe('unsupported');
+    expect(evaluation.statements['s1']).toBe('supported');
   });
 
   test('a mutual attack leaves both sides undecided', () => {
@@ -178,7 +178,7 @@ describe('what stands', () => {
       ],
     ]);
     expect(evaluation.arguments['a1']?.validity).toBe('invalid');
-    expect(evaluation.statements['s1']).toBe('accepted');
+    expect(evaluation.statements['s1']).toBe('supported');
   });
 
   test('one argument that holds is enough', () => {
@@ -194,7 +194,7 @@ describe('what stands', () => {
         },
       ],
     ]);
-    expect(evaluation.statements['s1']).toBe('accepted');
+    expect(evaluation.statements['s1']).toBe('supported');
   });
 
   test('retracting a defeated argument does not bring its conclusion back', () => {
@@ -203,7 +203,7 @@ describe('what stands', () => {
       ['bia', attack('a1')],
       ['ana', { type: 'retract', target: 'a1' }],
     ]);
-    expect(evaluation.statements['s1']).toBe('rejected');
+    expect(evaluation.statements['s1']).toBe('unsupported');
   });
 
   test('retracting the claim of an attack undoes it', () => {
@@ -212,7 +212,7 @@ describe('what stands', () => {
       ['bia', attack('s2')],
       ['bia', { type: 'retract', target: 's4' }],
     ]);
-    expect(evaluation.statements['s1']).toBe('accepted');
+    expect(evaluation.statements['s1']).toBe('supported');
   });
 
   test('a ruling settles a premise over the attacks on it', () => {
@@ -223,7 +223,7 @@ describe('what stands', () => {
         from: attacked.discussion,
       }
     );
-    expect(ruled.evaluation.statements['s1']).toBe('accepted');
+    expect(ruled.evaluation.statements['s1']).toBe('supported');
     const reopened = run(
       [['judge', { type: 'rule', target: 's2', verdict: 'open' }]],
       {
@@ -249,9 +249,9 @@ describe('what stands', () => {
     expect(discussion.graph.arguments[0]?.premises).toEqual(['s5', 's3']);
     expect(discussion.graph.statements[4]?.reformulates).toBe('s2');
     expect(evaluation.statements).toMatchObject({
-      s2: 'rejected',
-      s5: 'accepted',
-      s1: 'accepted',
+      s2: 'unsupported',
+      s5: 'supported',
+      s1: 'supported',
     });
   });
 });
@@ -284,5 +284,146 @@ describe('pivots', () => {
 
   test('refuse a statement that does not exist', () => {
     expect(() => of([wet], 's9')).toThrow('s9');
+  });
+});
+
+describe('definitions', () => {
+  const ban: [string, unknown] = [
+    'ana',
+    {
+      type: 'assert',
+      claim: { text: 'Ban phones', formula: 'ban' },
+      premises: [
+        { text: 'They distract', formula: 'distract' },
+        { text: 'So ban them', formula: 'distract -> ban' },
+      ],
+      define: [
+        { name: 'ban', meaning: 'No phone in class' },
+        { name: 'distract', meaning: 'Phones distract' },
+      ],
+    },
+  ];
+  const strict = { domain: { ...open, require_definitions: true } };
+  const reword = (statement: object) => ({
+    type: 'reformulate',
+    target: 'd1',
+    statement,
+  });
+
+  test('are statements with ids of their own', () => {
+    const { discussion, event, evaluation } = run([ban], strict);
+    expect(event.created).toEqual(['d1', 'd2', 's1', 's2', 's3', 'a1']);
+    expect(discussion.graph.statements[0]).toMatchObject({
+      id: 'd1',
+      defines: 'ban',
+      text: 'No phone in class',
+      formula: null,
+    });
+    expect(evaluation.statements['s1']).toBe('supported');
+  });
+
+  test('take down what uses the name, and a ruling brings it back', () => {
+    const attacked = run([ban, ['bia', attack('d1')]], strict);
+    expect(attacked.evaluation.statements).toMatchObject({
+      d1: 'unsupported',
+      s1: 'unsupported',
+      s2: 'supported',
+      s3: 'unsupported',
+    });
+    const { graph } = attacked.discussion;
+    expect(
+      pivots({ evaluator: truthTable, graph, statement: 's1' })
+    ).toContainEqual({
+      premise: 'd1',
+      accepted: 'supported',
+      rejected: 'unsupported',
+    });
+    const ruled = run(
+      [['judge', { type: 'rule', target: 'd1', verdict: 'accepted' }]],
+      { ...strict, from: attacked.discussion }
+    );
+    expect(ruled.evaluation.statements['s1']).toBe('supported');
+  });
+
+  test('reworded by their author, leave the attack behind and keep the name', () => {
+    const { discussion, evaluation } = run(
+      [
+        ban,
+        ['bia', attack('d1')],
+        ['ana', reword({ text: 'No phone, save for access' })],
+      ],
+      strict
+    );
+    expect(discussion.graph.statements.at(-1)).toMatchObject({
+      id: 'd3',
+      defines: 'ban',
+      reformulates: 'd1',
+    });
+    expect(evaluation.statements['s1']).toBe('supported');
+  });
+
+  test('cannot change under what someone else said with them', () => {
+    const { discussion: from } = run(
+      [
+        ban,
+        ['bia', { type: 'assert', claim: { text: 'No', formula: '!ban' } }],
+      ],
+      strict
+    );
+    const at = { ...strict, from };
+    expect(refusal('ana', reword({ text: 'Other' }), at)).toBe(
+      'DEFINITION_IN_USE'
+    );
+    expect(refusal('ana', { type: 'retract', target: 'd2' }, at)).toBe(
+      'DEFINITION_IN_USE'
+    );
+  });
+
+  test('free the name once retracted with nothing using it', () => {
+    const define = [{ name: 'p', meaning: 'P' }];
+    const { discussion } = run(
+      [
+        ['ana', { type: 'assert', claim: { text: 'A' }, define }],
+        ['ana', { type: 'retract', target: 'd1' }],
+        ['bia', { type: 'assert', claim: { text: 'B', formula: 'p' }, define }],
+      ],
+      strict
+    );
+    expect(discussion.graph.statements.map((node) => node.id)).toEqual([
+      'd1',
+      's1',
+      'd2',
+      's2',
+    ]);
+  });
+
+  test.each([
+    ['NAME_UNDEFINED', { type: 'assert', claim: { text: 'A', formula: 'x' } }],
+    ['NAME_UNDEFINED', { type: 'formalize', target: 's1', formula: 'ban & x' }],
+    [
+      'NAME_DEFINED',
+      {
+        type: 'assert',
+        claim: { text: 'A' },
+        define: [{ name: 'ban', meaning: 'Other' }],
+      },
+    ],
+    [
+      'FORMULA_INVALID',
+      {
+        type: 'assert',
+        claim: { text: 'A' },
+        define: [{ name: 'a & b', meaning: 'Two' }],
+      },
+    ],
+    ['NODE_KIND_WRONG', { type: 'formalize', target: 'd1', formula: 'ban' }],
+    ['NODE_KIND_WRONG', reword({ text: 'A', formula: 'ban' })],
+  ])('%s: %j', (code, move) => {
+    const { discussion: from } = run([ban], strict);
+    expect(refusal('ana', move, { ...strict, from })).toBe(code);
+  });
+
+  test('are optional unless the domain requires them', () => {
+    expect(run([wet]).evaluation.statements['s1']).toBe('supported');
   });
 });

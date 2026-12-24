@@ -37,4 +37,5 @@ export const domain: Domain = {
     ],
   }),
   evaluator: truthTable,
+  require_definitions: true,
 };

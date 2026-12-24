@@ -4,7 +4,7 @@ import { applyMove } from './apply.js';
 import { type MoveError, MoveRefused } from './errors.js';
 import type { Evaluation, Evaluator } from './evaluation.js';
 import { emptyGraph, type Graph } from './graph.js';
-import { type Move, moveSchema, type MoveType } from './moves.js';
+import { formulasOf, type Move, moveSchema, type MoveType } from './moves.js';
 import type { Participant, Protocol, Turn } from './protocol.js';
 
 export type Role = {
@@ -23,6 +23,8 @@ export type Domain = {
   roles: Record<string, Role>;
   protocol: Protocol;
   evaluator: Evaluator;
+  /** Refuses a formula that uses a name nobody defined. */
+  require_definitions?: boolean;
 };
 
 export type DiscussionEvent = {
@@ -141,15 +143,16 @@ const parseMove = (domain: Domain, input: unknown): Move => {
     });
   }
   const move = parsed.data;
-  const formulas = [
-    'claim' in move ? move.claim : undefined,
-    ...('premises' in move ? (move.premises ?? []) : []),
-    'statement' in move ? move.statement : undefined,
-    'formula' in move ? move : undefined,
-  ].flatMap((item) =>
-    item && 'formula' in item && item.formula ? [item.formula] : []
-  );
-  for (const formula of formulas) {
+  const names = 'define' in move ? (move.define ?? []) : [];
+  for (const { name } of names) {
+    if (domain.evaluator.namesIn(name).join() !== name) {
+      throw new MoveRefused({
+        code: 'FORMULA_INVALID',
+        message: `"${name}" is not a name that formulas can use.`,
+      });
+    }
+  }
+  for (const formula of formulasOf(move)) {
     const problem = domain.evaluator.checkFormula(formula);
     if (problem) {
       throw new MoveRefused({
@@ -224,6 +227,8 @@ const step = (args: Proposal) => {
     graph: discussion.graph,
     author: participant.id,
     move,
+    namesIn: domain.evaluator.namesIn,
+    requireDefinitions: domain.require_definitions ?? false,
   });
   const event: DiscussionEvent = {
     seq: discussion.events.length + 1,

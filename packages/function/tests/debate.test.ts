@@ -111,6 +111,10 @@ test('the moderator settles the last attack, and the thesis is recomputed', asyn
       { text: 'Harm', formula: 'harm' },
       { text: 'Rule', formula: 'harm -> ban' },
     ],
+    define: [
+      { name: 'ban', meaning: 'Phones are banned' },
+      { name: 'harm', meaning: 'Phones do harm' },
+    ],
   });
   await play(store, 'con', {
     type: 'attack',
@@ -121,10 +125,10 @@ test('the moderator settles the last attack, and the thesis is recomputed', asyn
   const judging = await play(store, 'con', { type: 'pass' });
   expect(judging).toMatchObject({
     next: 'moderator',
-    claim: { id: 's1', status: 'rejected' },
+    claim: { id: 's1', status: 'unsupported' },
     pivots: [
-      { premise: 's2', accepted: 'accepted', rejected: 'rejected' },
-      { premise: 's4', accepted: 'rejected', rejected: 'accepted' },
+      { premise: 's2', accepted: 'supported', rejected: 'unsupported' },
+      { premise: 's4', accepted: 'unsupported', rejected: 'supported' },
     ],
   });
   const ruled = await play(store, 'moderator', {
@@ -134,8 +138,19 @@ test('the moderator settles the last attack, and the thesis is recomputed', asyn
   });
   expect(ruled).toMatchObject({
     next: 'moderator',
-    claim: { status: 'accepted' },
+    claim: { status: 'supported' },
   });
+});
+
+test('a name nobody defined is refused', async () => {
+  const { store } = memory();
+  await next(store);
+  expect(
+    await play(store, 'pro', {
+      type: 'assert',
+      claim: { text: 'A', formula: 'a' },
+    })
+  ).toMatchObject({ accepted: false, error: { code: 'NAME_UNDEFINED' } });
 });
 
 test('the thesis follows its latest wording', async () => {
@@ -162,20 +177,28 @@ describe('the view', () => {
         { text: 'Rain wets', formula: 'rain -> wet' },
         { text: 'It is wet', formula: 'wet' },
       ],
+      define: [
+        { name: 'rain', meaning: 'It rained today' },
+        { name: 'wet', meaning: 'The ground is wet' },
+      ],
     });
     const state = await run({ store, input: { action: 'read', debate: 'd' } });
     expect('view' in state && state.view).toBe(
       [
         'Topic: Tea',
-        'Thesis: s1 [rejected] It rained',
+        'Thesis, not supported by these arguments: s1 It rained',
         '',
         'Statements:',
-        's1 [rejected] (pro) It rained {rain}',
-        's2 [accepted] (pro) Rain wets {rain -> wet}',
-        's3 [accepted] (pro) It is wet {wet}',
+        's1 [unsupported] (pro) It rained {rain}',
+        's2 [supported] (pro) Rain wets {rain -> wet}',
+        's3 [supported] (pro) It is wet {wet}',
+        '',
+        'Definitions:',
+        'd1 [supported] (pro) rain: It rained today',
+        'd2 [supported] (pro) wet: The ground is wet',
         '',
         'Arguments:',
-        'a1 [rejected, invalid: The premises can be true while the conclusion is false.] (pro) s2 + s3 => s1',
+        'a1 [unsupported, invalid: The premises can be true while the conclusion is false.] (pro) s2 + s3 => s1',
         '',
         'Moves so far: 1. To act: con.',
       ].join('\n')
