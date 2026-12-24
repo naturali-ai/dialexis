@@ -3,7 +3,12 @@ import * as z from 'zod';
 import { applyMove } from './apply.js';
 import { type MoveError, MoveRefused } from './errors.js';
 import type { Evaluation, Evaluator } from './evaluation.js';
-import { emptyGraph, type Graph } from './graph.js';
+import {
+  awaitsRuling,
+  emptyGraph,
+  type Graph,
+  pendingQuestion,
+} from './graph.js';
 import { formulasOf, type Move, moveSchema, type MoveType } from './moves.js';
 import type { Participant, Protocol, Turn } from './protocol.js';
 
@@ -14,7 +19,7 @@ export type Role = {
   phases?: Record<string, MoveType[]>;
   /** Moves the role may make at any time, which spend no turn. */
   anytime?: MoveType[];
-  /** How many moves each participant of the role may make, passes aside. */
+  /** How many moves each participant may make, passes and answers aside. */
   max_moves?: number;
 };
 
@@ -44,7 +49,10 @@ export type Discussion = {
   participants: Participant[];
   events: DiscussionEvent[];
   graph: Graph;
+  /** While a question is pending, `next` is whoever has to settle it. */
   turn: Turn;
+  /** The turn to go back to once the pending question is settled. */
+  paused: Turn | null;
 };
 
 export type PlayResult =
@@ -78,10 +86,41 @@ export const start = (args: {
     events: [],
     graph: emptyGraph(),
     turn: domain.protocol.start({ participants }),
+    paused: null,
   };
 };
 
 type Permission = { turn: MoveType[]; anytime: MoveType[]; limited: boolean };
+
+/** Played only on a pending question. */
+const ON_QUESTION: MoveType[] = ['answer', 'object'];
+
+/** The moves of a participant's role in the current phase. */
+const movesOf = (args: {
+  domain: Domain;
+  turn: Turn;
+  participant: Participant;
+}): { turn: MoveType[]; anytime: MoveType[] } => {
+  const { domain, turn, participant } = args;
+  const role = lookup(domain.roles, participant.role)!;
+  const phase =
+    turn.phase === null ? undefined : lookup(role.phases ?? {}, turn.phase);
+  return { turn: phase ?? role.moves, anytime: role.anytime ?? [] };
+};
+
+const canPlay = (
+  args: Parameters<typeof movesOf>[0] & { type: MoveType }
+): boolean => {
+  const { turn, anytime } = movesOf(args);
+  return [...turn, ...anytime].includes(args.type);
+};
+
+const rulers = (domain: Domain, discussion: Discussion): string[] =>
+  discussion.participants
+    .filter((participant) =>
+      canPlay({ domain, turn: discussion.turn, participant, type: 'rule' })
+    )
+    .map((participant) => participant.id);
 
 const permission = (args: {
   domain: Domain;
@@ -90,17 +129,43 @@ const permission = (args: {
 }): Permission => {
   const { domain, discussion, participant } = args;
   const { turn, events } = discussion;
-  const role = lookup(domain.roles, participant.role)!;
+  const { max_moves } = lookup(domain.roles, participant.role)!;
   const made = events.filter(
     (event) =>
-      event.participant === participant.id && event.move.type !== 'pass'
+      event.participant === participant.id &&
+      event.move.type !== 'pass' &&
+      event.move.type !== 'answer'
   ).length;
-  const phase =
-    turn.phase === null ? undefined : lookup(role.phases ?? {}, turn.phase);
+  const moves = movesOf({ domain, turn, participant });
+  const limited = max_moves !== undefined && made >= max_moves;
+  const question = pendingQuestion(discussion.graph);
+  if (question && turn.next.includes(participant.id)) {
+    const owed = awaitsRuling(question) ? 'rule' : 'answer';
+    return {
+      turn: [owed],
+      anytime: limited
+        ? []
+        : moves.anytime.filter(
+            (type) => type !== 'pass' && type !== 'ask' && type !== 'answer'
+          ),
+      limited: false,
+    };
+  }
+  const objectable =
+    question &&
+    !question.objection &&
+    !question.ruling &&
+    question.author !== participant.id;
+  const offered = (type: MoveType) =>
+    question
+      ? type !== 'answer' &&
+        type !== 'ask' &&
+        (type !== 'object' || objectable === true)
+      : !ON_QUESTION.includes(type);
   return {
-    turn: [...new Set<MoveType>([...(phase ?? role.moves), 'pass'])],
-    anytime: (role.anytime ?? []).filter((type) => type !== 'pass'),
-    limited: role.max_moves !== undefined && made >= role.max_moves,
+    turn: [...new Set<MoveType>([...moves.turn.filter(offered), 'pass'])],
+    anytime: moves.anytime.filter((type) => type !== 'pass' && offered(type)),
+    limited,
   };
 };
 
@@ -172,6 +237,13 @@ const authorize = (args: {
   type: MoveType;
 }): boolean => {
   const { domain, discussion, participant, type } = args;
+  const question = pendingQuestion(discussion.graph);
+  if (question && type === 'ask') {
+    throw new MoveRefused({
+      code: 'QUESTION_PENDING',
+      message: `"${question.id}" waits for: ${discussion.turn.next.join(', ')}.`,
+    });
+  }
   const allowed = permission({ domain, discussion, participant });
   const anytime = allowed.anytime.includes(type);
   if (!anytime && !allowed.turn.includes(type)) {
@@ -196,6 +268,43 @@ const authorize = (args: {
   }
   return !anytime;
 };
+
+/** Refuses what would leave the discussion waiting for someone who cannot act. */
+const requireSettler = (args: {
+  domain: Domain;
+  discussion: Discussion;
+  participant: Participant;
+  move: Move;
+}) => {
+  const { domain, discussion, participant, move } = args;
+  if (move.type === 'object' && rulers(domain, discussion).length === 0) {
+    throw new MoveRefused({
+      code: 'MOVE_NOT_ALLOWED',
+      message: 'Nobody can rule on an objection now.',
+    });
+  }
+  if (move.type !== 'ask' || move.to === undefined) return;
+  const to = findParticipant(discussion, move.to);
+  if (
+    to.id === participant.id ||
+    !canPlay({
+      domain,
+      turn: discussion.turn,
+      participant: to,
+      type: 'answer',
+    })
+  ) {
+    throw new MoveRefused({
+      code: 'MOVE_NOT_ALLOWED',
+      message: `"${to.id}" cannot answer this question.`,
+    });
+  }
+};
+
+/** Whether the turn goes on after a move made in it. */
+const endsTurn = (discussion: Discussion, move: Move): boolean =>
+  !pendingQuestion(discussion.graph) &&
+  !(move.type === 'ask' && move.to !== undefined);
 
 type Proposal = {
   domain: Domain;
@@ -223,6 +332,7 @@ const step = (args: Proposal) => {
     participant,
     type: move.type,
   });
+  requireSettler({ domain, discussion, participant, move });
   const { graph, created } = applyMove({
     graph: discussion.graph,
     author: participant.id,
@@ -243,15 +353,29 @@ const step = (args: Proposal) => {
     participants: discussion.participants,
     events: [...discussion.events, event],
     graph,
-    turn: spendsTurn
-      ? domain.protocol.advance({
-          participants: discussion.participants,
-          turn: discussion.turn,
-          move: move.type,
-        })
-      : discussion.turn,
+    turn:
+      spendsTurn && endsTurn(discussion, move)
+        ? domain.protocol.advance({
+            participants: discussion.participants,
+            turn: discussion.turn,
+            move: move.type,
+          })
+        : (discussion.paused ?? discussion.turn),
+    paused: null,
   };
-  return { discussion: next, event };
+  const question = pendingQuestion(graph);
+  if (!question) return { discussion: next, event };
+  const settlers = awaitsRuling(question)
+    ? rulers(domain, discussion)
+    : [question.to];
+  return {
+    discussion: {
+      ...next,
+      turn: { ...next.turn, next: settlers },
+      paused: next.turn,
+    },
+    event,
+  };
 };
 
 /**

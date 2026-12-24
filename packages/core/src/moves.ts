@@ -94,11 +94,26 @@ export const moveSchema = z.discriminatedUnion('type', [
       verdict: z.enum(['accepted', 'rejected', 'open']),
     })
     .describe(
-      'Decide a premise or an evidence, or open again one that was decided.'
+      'Decide a premise or an evidence, or open it again; let a question through, or strike it.'
     ),
   z
-    .strictObject({ type: z.literal('ask'), target: id, text })
-    .describe('Ask about a node without changing the graph.'),
+    .strictObject({
+      type: z.literal('ask'),
+      text,
+      to: id.optional(),
+      target: id.optional(),
+    })
+    .describe(
+      'Ask something, about a node if `target` names one. A participant named in `to` has to answer before the turn goes on.'
+    ),
+  z
+    .strictObject({ type: z.literal('answer'), target: id, text })
+    .describe(
+      'Answer a question put to you, even if only to say "I don\'t know".'
+    ),
+  z
+    .strictObject({ type: z.literal('object'), target: id, reason: text })
+    .describe('Object to a question before it is answered.'),
   z.strictObject({ type: z.literal('pass') }).describe('Give up the turn.'),
 ]);
 

@@ -54,7 +54,9 @@ export const view = (args: {
     );
   const questions = events.flatMap(({ participant, move }) =>
     move.type === 'ask'
-      ? [`(${participant}) on ${move.target}: ${move.text}`]
+      ? [
+          `(${participant})${move.target ? ` on ${move.target}` : ''}: ${move.text}`,
+        ]
       : []
   );
 
