@@ -15,6 +15,8 @@ export type MoveErrorCode =
   | 'NOT_THE_AUTHOR'
   | 'STATEMENT_RULED'
   | 'STATEMENT_ARGUED'
+  | 'QUESTION_PENDING'
+  | 'QUESTION_SETTLED'
   | 'CIRCULAR'
   | 'NOTHING_TO_DO';
 

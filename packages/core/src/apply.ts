@@ -6,16 +6,20 @@ import {
   type Evidence,
   type Graph,
   isArgued,
+  isPending,
+  type Question,
   type Statement,
+  type Verdict,
 } from './graph.js';
 import { formulasOf, type Move, type StatementInput } from './moves.js';
 
-type Kind = 'statement' | 'argument' | 'attack' | 'evidence';
+type Kind = 'statement' | 'argument' | 'attack' | 'evidence' | 'question';
 type Node =
   | { kind: 'statement'; node: Statement }
   | { kind: 'argument'; node: Argument }
   | { kind: 'attack'; node: Attack }
-  | { kind: 'evidence'; node: Evidence };
+  | { kind: 'evidence'; node: Evidence }
+  | { kind: 'question'; node: Question };
 
 const find = (graph: Graph, id: string): Node | undefined => {
   const statement = graph.statements.find((node) => node.id === id);
@@ -26,6 +30,8 @@ const find = (graph: Graph, id: string): Node | undefined => {
   if (attack) return { kind: 'attack', node: attack };
   const evidence = graph.evidence.find((node) => node.id === id);
   if (evidence) return { kind: 'evidence', node: evidence };
+  const question = graph.questions.find((node) => node.id === id);
+  if (question) return { kind: 'question', node: question };
   return undefined;
 };
 
@@ -224,6 +230,7 @@ const retract = (graph: Graph, id: string): Graph => {
     arguments: mark(graph.arguments),
     attacks: mark(graph.attacks),
     evidence: mark(graph.evidence),
+    questions: mark(graph.questions),
   };
 };
 
@@ -375,6 +382,7 @@ const attachEvidence = (args: {
     id: `e${graph.evidence.length + 1}`,
     author,
     ...evidence,
+    answers: null,
     supports: targets,
     ruling: null,
     retracted: false,
@@ -383,6 +391,103 @@ const attachEvidence = (args: {
     graph: { ...graph, evidence: [...graph.evidence, added] },
     created: [added.id],
   };
+};
+
+const patchQuestion = (
+  graph: Graph,
+  id: string,
+  patch: Partial<Question>
+): Graph => ({
+  ...graph,
+  questions: graph.questions.map((node) =>
+    node.id === id ? { ...node, ...patch } : node
+  ),
+});
+
+const requirePending = (question: Question) => {
+  if (!isPending(question)) {
+    throw new MoveRefused({
+      code: 'QUESTION_SETTLED',
+      message: question.answer
+        ? `"${question.id}" was answered in "${question.answer}".`
+        : `"${question.id}" was struck.`,
+    });
+  }
+};
+
+const openQuestion = (graph: Graph, id: string): Question => {
+  const question = live({ graph, id, kinds: ['question'] }).node as Question;
+  requirePending(question);
+  return question;
+};
+
+const addQuestion = (args: {
+  graph: Graph;
+  author: string;
+  to: string;
+  text: string;
+  target?: string | undefined;
+}): Step => {
+  const { graph, author, to, text, target = null } = args;
+  const question: Question = {
+    id: `q${graph.questions.length + 1}`,
+    author,
+    to,
+    text,
+    target,
+    objection: null,
+    ruling: null,
+    answer: null,
+    retracted: false,
+  };
+  return {
+    graph: { ...graph, questions: [...graph.questions, question] },
+    created: [question.id],
+  };
+};
+
+/** What someone answers is evidence, for whoever wants to use it. */
+const answer = (args: {
+  graph: Graph;
+  author: string;
+  id: string;
+  text: string;
+}): Step => {
+  const { graph, author, id, text } = args;
+  openQuestion(graph, id);
+  const said: Evidence = {
+    id: `e${graph.evidence.length + 1}`,
+    author,
+    text,
+    source: author,
+    answers: id,
+    supports: [],
+    ruling: null,
+    retracted: false,
+  };
+  return {
+    graph: patchQuestion(
+      { ...graph, evidence: [...graph.evidence, said] },
+      id,
+      { answer: said.id }
+    ),
+    created: [said.id],
+  };
+};
+
+const ruleQuestion = (
+  graph: Graph,
+  id: string,
+  ruling: Verdict | null
+): Graph => {
+  const question = openQuestion(graph, id);
+  if (ruling === question.ruling || ruling === null) {
+    throw new MoveRefused({
+      code: 'NOTHING_TO_DO',
+      message: `Rule "${id}" accepted, to let it through, or rejected, to strike it.`,
+    });
+  }
+  return patchQuestion(graph, id, { ruling });
 };
 
 const addDefinitions = (args: {
@@ -435,12 +540,41 @@ const change = (args: {
       return unchanged;
 
     case 'ask':
-      live({
-        graph,
-        id: move.target,
-        kinds: ['statement', 'argument', 'attack', 'evidence'],
-      });
-      return unchanged;
+      if (move.target !== undefined) {
+        live({
+          graph,
+          id: move.target,
+          kinds: ['statement', 'argument', 'attack', 'evidence'],
+        });
+      }
+      return move.to === undefined
+        ? unchanged
+        : addQuestion({ ...move, to: move.to, graph, author });
+
+    case 'answer':
+      return answer({ graph, author, id: move.target, text: move.text });
+
+    case 'object': {
+      const question = openQuestion(graph, move.target);
+      if (question.author === author) {
+        throw new MoveRefused({
+          code: 'NOTHING_TO_DO',
+          message: `"${question.id}" is yours: retract it instead.`,
+        });
+      }
+      if (question.objection || question.ruling) {
+        throw new MoveRefused({
+          code: 'NOTHING_TO_DO',
+          message: `"${question.id}" was already objected to or let through.`,
+        });
+      }
+      return {
+        graph: patchQuestion(graph, question.id, {
+          objection: { author, reason: move.reason },
+        }),
+        created: [],
+      };
+    }
 
     case 'assert': {
       if ('ref' in move.claim && !move.premises) {
@@ -478,9 +612,10 @@ const change = (args: {
       const target = live({
         graph,
         id: move.target,
-        kinds: ['statement', 'argument', 'attack', 'evidence'],
+        kinds: ['statement', 'argument', 'attack', 'evidence', 'question'],
       });
       requireAuthor(target.node, author);
+      if (target.kind === 'question') requirePending(target.node);
       if (target.kind === 'statement') {
         requireUnused({ graph, definition: target.node, namesIn });
       }
@@ -553,9 +688,12 @@ const change = (args: {
       const target = live({
         graph,
         id: move.target,
-        kinds: ['statement', 'evidence'],
+        kinds: ['statement', 'evidence', 'question'],
       });
       const ruling = move.verdict === 'open' ? null : move.verdict;
+      if (target.kind === 'question') {
+        return { graph: ruleQuestion(graph, move.target, ruling), created: [] };
+      }
       if (target.kind === 'evidence') {
         return {
           graph: {

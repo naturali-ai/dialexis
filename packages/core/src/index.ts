@@ -33,6 +33,7 @@ export type {
   Evidence,
   Formalization,
   Graph,
+  Question,
   Statement,
   Verdict,
 } from './graph.js';

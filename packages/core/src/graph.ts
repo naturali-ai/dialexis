@@ -3,7 +3,9 @@ export type Evidence = {
   author: string;
   text: string;
   source: string;
-  /** The statements it is evidence for. */
+  /** The question it answers, when it is what someone said in reply. */
+  answers: string | null;
+  /** The statements it is evidence for; none until someone uses an answer. */
   supports: string[];
   ruling: Verdict | null;
   retracted: boolean;
@@ -56,11 +58,28 @@ export type Attack = {
   retracted: boolean;
 };
 
+export type Question = {
+  id: string;
+  author: string;
+  /** The participant who has to answer. */
+  to: string;
+  text: string;
+  /** The node it is about, if any. */
+  target: string | null;
+  objection: { author: string; reason: string } | null;
+  /** `accepted` lets the question through; `rejected` strikes it. */
+  ruling: Verdict | null;
+  /** The evidence that holds the answer. */
+  answer: string | null;
+  retracted: boolean;
+};
+
 export type Graph = {
   statements: Statement[];
   arguments: Argument[];
   attacks: Attack[];
   evidence: Evidence[];
+  questions: Question[];
 };
 
 export const emptyGraph = (): Graph => ({
@@ -68,7 +87,19 @@ export const emptyGraph = (): Graph => ({
   arguments: [],
   attacks: [],
   evidence: [],
+  questions: [],
 });
+
+export const isPending = (question: Question): boolean =>
+  !question.answer && !question.retracted && question.ruling !== 'rejected';
+
+/** The question that holds the turn; there is one at a time. */
+export const pendingQuestion = (graph: Graph): Question | undefined =>
+  graph.questions.find(isPending);
+
+/** Whether a pending question waits for a ruling, and not for its answer. */
+export const awaitsRuling = (question: Question): boolean =>
+  question.objection !== null && question.ruling === null;
 
 /** The definition of a name that formulas are read with, if it has one. */
 export const definitionOf = (

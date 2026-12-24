@@ -61,14 +61,16 @@ what a model wrote as is. `participant` is not: the caller vouches for it.
 | `attack` | Defeats a statement, an evidence or the step of an argument, with a claim | |
 | `contest` | Denies statements without a claim, so that they have to be proved | anyone but the author |
 | `defend` | Answers an attack with why it does not hold | |
-| `retract` | Takes back a statement, argument, attack or evidence | its author |
+| `retract` | Takes back a statement, argument, attack, evidence or pending question | its author |
 | `reformulate` | Rewords a statement; attacks on the old words do not follow | its author |
 | `formalize` | Translates a statement to a formula | |
 | `confirm` | Confirms a formula someone else wrote | the statement's author |
 | `attach_evidence` | Gives evidence, with its source, for statements | |
 | `assign_burden` | Decides who has to prove a statement | |
-| `rule` | Decides a premise or an evidence, or opens it again; never a conclusion | |
-| `ask` | Asks about a node; the graph stays the same | |
+| `rule` | Decides a premise or an evidence, or opens it again, never a conclusion; lets a question through or strikes it | |
+| `ask` | Asks something, about a node or not; whoever `to` names has to answer | |
+| `answer` | Answers a question; the answer is evidence | whom it was put to |
+| `object` | Objects to a question that waits for its answer | anyone but who asked |
 | `pass` | Gives up the turn | |
 
 A role lists the moves it may make in its turn (`moves`), in a given phase
@@ -126,6 +128,29 @@ attack.
 `unproven` answers what is still to be proved, and by whom. A conclusion is not
 contested nor given evidence: act on its premises. The core does not weigh
 evidence: whoever judges does, with `rule`.
+
+## Questions
+
+`ask` with `to` pauses the turn until that participant plays `answer`:
+
+1. `lawyer` asks `witness` something. `turn.next` is `['witness']`.
+2. `rival` plays `object`. `turn.next` is whoever can `rule`.
+3. `judge` rules the question `accepted`, and the witness has to answer it, or
+   `rejected`, and it is struck.
+4. The turn goes back to `lawyer`, who can ask again and passes when done.
+
+An answer is evidence (`e1`) for nothing yet. Anyone who may attach evidence
+uses it with `{ ref: 'e1' }`, and it can be attacked or ruled out like any other.
+
+- One question is pending at a time. The judge can strike it with no objection.
+- List `answer` for the roles that can be asked, `object` in `anytime` and `rule`
+  for whoever decides. A question nobody could answer, or an objection nobody
+  could rule on, is refused.
+- Answers do not count towards `max_moves`; questions do.
+- A round in which everyone passes ends the phase, even if they asked questions.
+- Without `to`, `ask` is a remark: nobody owes an answer, and it spends the turn.
+
+The core does not know what a witness knows: whoever plays the witness does.
 
 ## Definitions
 
