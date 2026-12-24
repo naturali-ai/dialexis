@@ -2,16 +2,16 @@ import type { Evaluator, Status } from './evaluation.js';
 import { type Graph, isArgued, type Verdict } from './graph.js';
 
 export type Pivot = {
-  /** The premise that can be ruled on. */
-  premise: string;
+  /** The premise or evidence that can be ruled on. */
+  node: string;
   /** What the statement becomes under each ruling on that premise alone. */
   accepted: Status;
   rejected: Status;
 };
 
 /**
- * The premises that decide a statement: those where accepting or rejecting that
- * one premise changes the statement's status. Ruled ones are settled, and left out.
+ * What decides a statement: the premises and evidence where accepting or
+ * rejecting that one changes the statement's status. Ruled ones are settled, and left out.
  */
 export const pivots = (args: {
   evaluator: Evaluator;
@@ -25,25 +25,24 @@ export const pivots = (args: {
     return status;
   };
   const current = statusOf(graph);
-  const under = (premise: string, ruling: Verdict) =>
-    statusOf({
+  const under = (id: string, ruling: Verdict) => {
+    const settle = <T extends { id: string }>(nodes: T[]) =>
+      nodes.map((node) => (node.id === id ? { ...node, ruling } : node));
+    return statusOf({
       ...graph,
-      statements: graph.statements.map((node) =>
-        node.id === premise ? { ...node, ruling } : node
-      ),
+      statements: settle(graph.statements),
+      evidence: settle(graph.evidence),
     });
-  return graph.statements
-    .filter(
-      (node) =>
-        !node.retracted &&
-        !node.reformulated_by &&
-        !node.ruling &&
-        !isArgued(graph, node)
-    )
-    .map((node) => ({
-      premise: node.id,
-      accepted: under(node.id, 'accepted'),
-      rejected: under(node.id, 'rejected'),
+  };
+  const premises = graph.statements.filter(
+    (node) => !node.reformulated_by && !isArgued(graph, node)
+  );
+  return [...premises, ...graph.evidence]
+    .filter((node) => !node.retracted && !node.ruling)
+    .map(({ id }) => ({
+      node: id,
+      accepted: under(id, 'accepted'),
+      rejected: under(id, 'rejected'),
     }))
     .filter((node) => node.accepted !== current || node.rejected !== current);
 };

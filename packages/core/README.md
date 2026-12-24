@@ -58,14 +58,16 @@ what a model wrote as is. `participant` is not: the caller vouches for it.
 | Move | What it does | Who |
 | --- | --- | --- |
 | `assert` | States a claim, or gives reasons for one | |
-| `attack` | Defeats a statement, or the step of an argument, with a claim | |
+| `attack` | Defeats a statement, an evidence or the step of an argument, with a claim | |
+| `contest` | Denies statements without a claim, so that they have to be proved | anyone but the author |
 | `defend` | Answers an attack with why it does not hold | |
-| `retract` | Takes back a statement, argument or attack | its author |
+| `retract` | Takes back a statement, argument, attack or evidence | its author |
 | `reformulate` | Rewords a statement; attacks on the old words do not follow | its author |
 | `formalize` | Translates a statement to a formula | |
 | `confirm` | Confirms a formula someone else wrote | the statement's author |
-| `attach_evidence` | Attaches evidence and its source | |
-| `rule` | Decides a premise, or opens it again; never a conclusion | |
+| `attach_evidence` | Gives evidence, with its source, for statements | |
+| `assign_burden` | Decides who has to prove a statement | |
+| `rule` | Decides a premise or an evidence, or opens it again; never a conclusion | |
 | `ask` | Asks about a node; the graph stays the same | |
 | `pass` | Gives up the turn | |
 
@@ -75,19 +77,21 @@ answers what a participant can do now, and `moveSchema` is the Zod schema.
 
 ## What stands
 
-Every statement, argument and attack is `supported`, `unsupported` or
+Every statement, argument, attack and evidence is `supported`, `unsupported` or
 `undecided`:
 
-- A claim with no reasons stands until it is attacked.
+- A claim with no reasons stands until it is attacked. Once contested, it also
+  needs evidence that stands.
 - Once its author argued for it, it needs an argument that holds.
 - An argument holds when it is valid, its premises stand and nothing defeats it.
 - A statement needs the definition of every name in its formula to stand.
 - An attack holds while its claim stands and nothing defeats the attack.
-- A ruling settles a premise, over any attack on it.
+- Evidence stands until it is attacked or ruled out.
+- A ruling settles a premise or an evidence, over any attack on it.
 - What only depends on itself, such as a mutual attack, is `undecided`.
 
-`pivots` answers which premises decide a statement: those where one ruling would
-change its status. It tells whoever judges where to look.
+`pivots` answers what decides a statement: the premises and evidence where one
+ruling would change its status. It tells whoever judges where to look.
 
 `supported` means that it stands in this discussion, not that it is true, and
 `unsupported` that these arguments do not carry it, not that it is false.
@@ -105,6 +109,23 @@ with a reason to say the second.
 
 Another logic is another `Evaluator`: check each argument your way and pass the
 result to `label`, which computes what stands.
+
+## Proof
+
+Whoever states something proves it, but only once it is contested:
+
+1. `ana` states a fact. It stands.
+2. `bia` plays `contest`. The fact falls until there is evidence for it.
+3. `ana` plays `attach_evidence`. The fact stands again, while that evidence does.
+
+The same holds for the claim of an attack: contest a bare objection, and whoever
+made it has to prove it. `assign_burden` with `opponent` puts the proof on the
+other side: contesting that statement changes nothing, and it falls only to an
+attack.
+
+`unproven` answers what is still to be proved, and by whom. A conclusion is not
+contested nor given evidence: act on its premises. The core does not weigh
+evidence: whoever judges does, with `rule`.
 
 ## Definitions
 

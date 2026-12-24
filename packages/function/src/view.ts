@@ -73,10 +73,10 @@ export const view = (args: {
     ...section('Attacks', attacks),
     ...section('Questions', questions),
     ...section(
-      'Premises that decide the thesis',
+      'What decides the thesis',
       pivots.map(
         (node) =>
-          `${node.premise}: accepted, the thesis is ${node.accepted}; rejected, ${node.rejected}`
+          `${node.node}: accepted, the thesis is ${node.accepted}; rejected, ${node.rejected}`
       )
     ),
     turn.finished

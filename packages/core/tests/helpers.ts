@@ -17,6 +17,7 @@ const EVERY: MoveType[] = [
   'formalize',
   'confirm',
   'attach_evidence',
+  'contest',
   'ask',
 ];
 
@@ -24,7 +25,7 @@ const EVERY: MoveType[] = [
 export const open: Domain = {
   roles: {
     debater: { moves: [], anytime: EVERY },
-    judge: { moves: [], anytime: ['rule', 'ask'] },
+    judge: { moves: [], anytime: ['rule', 'ask', 'assign_burden'] },
   },
   protocol: turns({
     phases: [{ name: 'debate', order: ['debater'], rounds: 1 }],

@@ -1,10 +1,21 @@
-export type Evidence = { text: string; source: string };
+export type Evidence = {
+  id: string;
+  author: string;
+  text: string;
+  source: string;
+  /** The statements it is evidence for. */
+  supports: string[];
+  ruling: Verdict | null;
+  retracted: boolean;
+};
 
 export type Formalization = {
   text: string;
   /** Whether the statement's author agreed that the formula says what they meant. */
   confirmed: boolean;
 };
+
+export type Burden = 'author' | 'opponent';
 
 export type Verdict = 'accepted' | 'rejected';
 
@@ -15,7 +26,10 @@ export type Statement = {
   formula: Formalization | null;
   /** The name used in formulas whose meaning `text` gives, in a definition. */
   defines: string | null;
-  evidence: Evidence[];
+  /** Who denied it. A contested statement needs evidence, unless it is argued. */
+  contested_by: string[];
+  /** Who has to prove it once contested: its author, or whoever contests it. */
+  burden: Burden;
   ruling: Verdict | null;
   retracted: boolean;
   /** The statement this one rewords. */
@@ -37,7 +51,7 @@ export type Attack = {
   author: string;
   /** The statement that, while supported, defeats the target. */
   claim: string;
-  /** A statement, an argument or another attack. */
+  /** A statement, an argument, an evidence or another attack. */
   target: string;
   retracted: boolean;
 };
@@ -46,12 +60,14 @@ export type Graph = {
   statements: Statement[];
   arguments: Argument[];
   attacks: Attack[];
+  evidence: Evidence[];
 };
 
 export const emptyGraph = (): Graph => ({
   statements: [],
   arguments: [],
   attacks: [],
+  evidence: [],
 });
 
 /** The definition of a name that formulas are read with, if it has one. */
@@ -72,3 +88,10 @@ export const isArgued = (graph: Graph, statement: Statement): boolean =>
     (node) =>
       node.conclusion === statement.id && node.author === statement.author
   );
+
+/** Whether a statement stands only with evidence for it. */
+export const owesProof = (statement: Statement): boolean =>
+  statement.contested_by.length > 0 && statement.burden === 'author';
+
+export const evidenceFor = (graph: Graph, statement: string): Evidence[] =>
+  graph.evidence.filter((node) => node.supports.includes(statement));
