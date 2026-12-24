@@ -1,6 +1,8 @@
 export type MoveErrorCode =
   | 'MOVE_INVALID'
   | 'FORMULA_INVALID'
+  | 'LAW_UNMARKED'
+  | 'LAW_NOT_CONDITIONAL'
   | 'NAME_UNDEFINED'
   | 'NAME_DEFINED'
   | 'DEFINITION_IN_USE'

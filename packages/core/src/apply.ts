@@ -1,4 +1,5 @@
 import { MoveRefused } from './errors.js';
+import type { Evaluator } from './evaluation.js';
 import {
   type Argument,
   type Attack,
@@ -100,20 +101,66 @@ const patchStatement = (
   ),
 });
 
+/** What the core asks a formula, whatever the logic it is written in. */
+type Logic = Pick<Evaluator, 'namesIn' | 'formOf'>;
+
 type Step = { graph: Graph; created: string[] };
+
+type Wording = {
+  text: string;
+  formula?: string | undefined;
+  law?: string | undefined;
+};
+
+/** Keeps laws and facts apart, so that neither passes for the other. */
+const requireForm = (args: {
+  logic: Logic;
+  law: string | null;
+  formula: string | undefined;
+}) => {
+  const { logic, law, formula } = args;
+  const form = formula === undefined ? 'fact' : logic.formOf(formula);
+  if (form === 'mixed') {
+    throw new MoveRefused({
+      code: 'LAW_UNMARKED',
+      message: `"${formula}" mixes a law with something else. State each law, such as "p -> q", on its own.`,
+    });
+  }
+  if (law === null && form === 'law') {
+    throw new MoveRefused({
+      code: 'LAW_UNMARKED',
+      message: `"${formula}" is a law, not a fact. State it with "law", saying where it comes from.`,
+    });
+  }
+  if (law !== null && form !== 'law') {
+    throw new MoveRefused({
+      code: 'LAW_NOT_CONDITIONAL',
+      message:
+        'A law needs a formula that says what follows from what, such as "p -> q". For a fact, leave "law" out.',
+    });
+  }
+};
+
+const prefixOf = (node: Pick<Statement, 'law' | 'defines'>) =>
+  node.defines !== null ? 'd' : node.law !== null ? 'l' : 's';
 
 const addStatement = (args: {
   step: Step;
   author: string;
-  input: { text: string; formula?: string | undefined };
+  input: Wording;
+  logic: Logic;
   reformulates?: string;
   defines?: string | null;
 }): Step & { id: string } => {
-  const { step, author, input, reformulates = null, defines = null } = args;
+  const { step, author, input, logic } = args;
+  const { reformulates = null, defines = null } = args;
+  const law = input.law ?? null;
+  requireForm({ logic, law, formula: input.formula });
+  const prefix = prefixOf({ law, defines });
   const alike = step.graph.statements.filter(
-    (node) => (node.defines === null) === (defines === null)
+    (node) => prefixOf(node) === prefix
   );
-  const id = `${defines === null ? 's' : 'd'}${alike.length + 1}`;
+  const id = `${prefix}${alike.length + 1}`;
   const statement: Statement = {
     id,
     author,
@@ -121,6 +168,7 @@ const addStatement = (args: {
     // Whoever writes both the text and the formula is the author who confirms it.
     formula: input.formula ? { text: input.formula, confirmed: true } : null,
     defines,
+    law,
     contested_by: [],
     burden: 'author',
     ruling: null,
@@ -142,12 +190,13 @@ const resolve = (args: {
   step: Step;
   author: string;
   input: StatementInput;
+  logic: Logic;
 }): Step & { id: string } => {
-  const { step, author, input } = args;
+  const { step, author, input, logic } = args;
   if ('ref' in input) {
     return { ...step, id: liveStatement(step.graph, input.ref).id };
   }
-  return addStatement({ step, author, input });
+  return addStatement({ step, author, input, logic });
 };
 
 /** Adds a claim with the argument that its premises make for it, if any. */
@@ -156,16 +205,17 @@ const addClaim = (args: {
   author: string;
   claim: StatementInput;
   premises: StatementInput[] | undefined;
+  logic: Logic;
 }): Step & { id: string } => {
-  const { author, premises = [] } = args;
-  const claim = resolve({ step: args.step, author, input: args.claim });
+  const { author, premises = [], logic } = args;
+  const claim = resolve({ step: args.step, author, input: args.claim, logic });
   if (premises.length === 0) return claim;
 
   requireOpen(liveStatement(claim.graph, claim.id));
   let step: Step = claim;
   const ids: string[] = [];
   for (const input of premises) {
-    const premise = resolve({ step, author, input });
+    const premise = resolve({ step, author, input, logic });
     if (premise.id === claim.id) {
       throw new MoveRefused({
         code: 'CIRCULAR',
@@ -195,13 +245,15 @@ const addAttack = (args: {
   target: string;
   claim: StatementInput;
   premises: StatementInput[] | undefined;
+  logic: Logic;
 }): Step => {
-  const { graph, author, target } = args;
+  const { graph, author, target, logic } = args;
   const step = addClaim({
     step: { graph, created: [] },
     author,
     claim: args.claim,
     premises: args.premises,
+    logic,
   });
   if (step.id === target) {
     throw new MoveRefused({
@@ -238,13 +290,22 @@ const reformulate = (args: {
   graph: Graph;
   author: string;
   old: Statement;
-  input: { text: string; formula?: string | undefined };
+  input: Wording;
+  logic: Logic;
 }): Step => {
-  const { graph, author, old, input } = args;
+  const { graph, author, old, logic } = args;
+  if (args.input.law !== undefined && old.law === null) {
+    throw new MoveRefused({
+      code: 'NODE_KIND_WRONG',
+      message: `"${old.id}" is not a law: assert the law as a new statement.`,
+    });
+  }
+  const input = { ...args.input, law: args.input.law ?? old.law ?? undefined };
   const added = addStatement({
     step: { graph, created: [] },
     author,
     input,
+    logic,
     reformulates: old.id,
     defines: old.defines,
   });
@@ -270,17 +331,15 @@ const reformulate = (args: {
   };
 };
 
-type NamesIn = (formula: string) => string[];
-
 /** Refuses a change of meaning under the statements that use the name. */
 const requireUnused = (args: {
   graph: Graph;
   definition: Statement;
-  namesIn: NamesIn;
+  logic: Logic;
   /** Whose own statements do not count. */
   except?: string;
 }) => {
-  const { graph, definition, namesIn, except } = args;
+  const { graph, definition, logic, except } = args;
   const { defines } = definition;
   if (defines === null) return;
   const user = graph.statements.find(
@@ -289,7 +348,7 @@ const requireUnused = (args: {
       !node.reformulated_by &&
       node.author !== except &&
       node.formula &&
-      namesIn(node.formula.text).includes(defines)
+      logic.namesIn(node.formula.text).includes(defines)
   );
   if (user) {
     throw new MoveRefused({
@@ -310,10 +369,16 @@ const refuseDefinition = (statement: Statement, instead: string) => {
 
 const NO_FORMULA = 'it takes no formula';
 
-/** A statement that evidence can settle: neither a definition nor argued. */
+/** A fact that evidence can settle, and not a conclusion. */
 const provable = (graph: Graph, id: string): Statement => {
   const statement = liveStatement(graph, id);
   refuseDefinition(statement, 'attack it instead');
+  if (statement.law !== null) {
+    throw new MoveRefused({
+      code: 'NODE_KIND_WRONG',
+      message: `"${id}" is a law, which nobody has to prove. Attack it with why it does not hold, or attack the argument that uses it with why it does not apply.`,
+    });
+  }
   requirePremise(graph, statement);
   return statement;
 };
@@ -494,10 +559,10 @@ const addDefinitions = (args: {
   graph: Graph;
   author: string;
   move: Move;
-  namesIn: NamesIn;
+  logic: Logic;
   requireDefinitions: boolean;
 }): Step => {
-  const { graph, author, move, namesIn, requireDefinitions } = args;
+  const { graph, author, move, logic, requireDefinitions } = args;
   let step: Step = { graph, created: [] };
   for (const { name, meaning } of ('define' in move && move.define) || []) {
     const known = definitionOf(step.graph, name);
@@ -511,11 +576,12 @@ const addDefinitions = (args: {
       step,
       author,
       input: { text: meaning },
+      logic,
       defines: name,
     });
   }
   const missing = formulasOf(move)
-    .flatMap(namesIn)
+    .flatMap(logic.namesIn)
     .filter((name) => !definitionOf(step.graph, name));
   if (requireDefinitions && missing.length > 0) {
     throw new MoveRefused({
@@ -530,9 +596,9 @@ const change = (args: {
   graph: Graph;
   author: string;
   move: Move;
-  namesIn: NamesIn;
+  logic: Logic;
 }): Step => {
-  const { graph, author, move, namesIn } = args;
+  const { graph, author, move, logic } = args;
   const unchanged = { graph, created: [] };
 
   switch (move.type) {
@@ -588,6 +654,7 @@ const change = (args: {
         author,
         claim: move.claim,
         premises: move.premises,
+        logic,
       });
       return { graph: next, created };
     }
@@ -601,12 +668,24 @@ const change = (args: {
       if (target.kind === 'statement' || target.kind === 'evidence') {
         requireOpen(target.node);
       }
-      return addAttack({ ...move, graph, author, premises: move.premises });
+      return addAttack({
+        ...move,
+        graph,
+        author,
+        premises: move.premises,
+        logic,
+      });
     }
 
     case 'defend':
       live({ graph, id: move.target, kinds: ['attack'] });
-      return addAttack({ ...move, graph, author, premises: move.premises });
+      return addAttack({
+        ...move,
+        graph,
+        author,
+        premises: move.premises,
+        logic,
+      });
 
     case 'retract': {
       const target = live({
@@ -617,7 +696,7 @@ const change = (args: {
       requireAuthor(target.node, author);
       if (target.kind === 'question') requirePending(target.node);
       if (target.kind === 'statement') {
-        requireUnused({ graph, definition: target.node, namesIn });
+        requireUnused({ graph, definition: target.node, logic });
       }
       return { graph: retract(graph, move.target), created: [] };
     }
@@ -627,14 +706,15 @@ const change = (args: {
       requireAuthor(old, author);
       requireOpen(old);
       if (move.statement.formula) refuseDefinition(old, NO_FORMULA);
-      requireUnused({ graph, definition: old, namesIn, except: author });
-      return reformulate({ graph, author, old, input: move.statement });
+      requireUnused({ graph, definition: old, logic, except: author });
+      return reformulate({ graph, author, old, input: move.statement, logic });
     }
 
     case 'formalize': {
       const target = liveStatement(graph, move.target);
       refuseDefinition(target, NO_FORMULA);
       requireOpen(target);
+      requireForm({ logic, law: target.law, formula: move.formula });
       if (target.formula?.confirmed && target.author !== author) {
         throw new MoveRefused({
           code: 'NOTHING_TO_DO',
@@ -719,7 +799,7 @@ export const applyMove = (args: {
   graph: Graph;
   author: string;
   move: Move;
-  namesIn: NamesIn;
+  logic: Logic;
   requireDefinitions: boolean;
 }): Step => {
   const defined = addDefinitions(args);

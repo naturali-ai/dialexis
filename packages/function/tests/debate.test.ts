@@ -109,7 +109,7 @@ test('the moderator settles the last attack, and the thesis is recomputed', asyn
     claim: { text: 'Ban', formula: 'ban' },
     premises: [
       { text: 'Harm', formula: 'harm' },
-      { text: 'Rule', formula: 'harm -> ban' },
+      { text: 'Rule', formula: 'harm -> ban', law: 'School policy' },
     ],
     define: [
       { name: 'ban', meaning: 'Phones are banned' },
@@ -128,12 +128,12 @@ test('the moderator settles the last attack, and the thesis is recomputed', asyn
     claim: { id: 's1', status: 'unsupported' },
     pivots: [
       { node: 's2', accepted: 'supported', rejected: 'unsupported' },
-      { node: 's4', accepted: 'unsupported', rejected: 'supported' },
+      { node: 's3', accepted: 'unsupported', rejected: 'supported' },
     ],
   });
   const ruled = await play(store, 'moderator', {
     type: 'rule',
-    target: 's4',
+    target: 's3',
     verdict: 'rejected',
   });
   expect(ruled).toMatchObject({
@@ -174,7 +174,7 @@ describe('the view', () => {
       type: 'assert',
       claim: { text: 'It rained', formula: 'rain' },
       premises: [
-        { text: 'Rain wets', formula: 'rain -> wet' },
+        { text: 'Rain wets', formula: 'rain -> wet', law: 'Experience' },
         { text: 'It is wet', formula: 'wet' },
       ],
       define: [
@@ -188,17 +188,19 @@ describe('the view', () => {
         'Topic: Tea',
         'Thesis, not supported by these arguments: s1 It rained',
         '',
-        'Statements:',
+        'Facts:',
         's1 [unsupported] (pro) It rained {rain}',
-        's2 [supported] (pro) Rain wets {rain -> wet}',
-        's3 [supported] (pro) It is wet {wet}',
+        's2 [supported] (pro) It is wet {wet}',
+        '',
+        'Laws:',
+        'l1 [supported] (pro) Rain wets {rain -> wet}, from: Experience',
         '',
         'Definitions:',
         'd1 [supported] (pro) rain: It rained today',
         'd2 [supported] (pro) wet: The ground is wet',
         '',
         'Arguments:',
-        'a1 [unsupported, invalid: The premises can be true while the conclusion is false.] (pro) s2 + s3 => s1',
+        'a1 [unsupported, invalid: The premises can be true while the conclusion is false.] (pro) l1 + s2 => s1',
         '',
         'Moves so far: 1. To act: con.',
       ].join('\n')

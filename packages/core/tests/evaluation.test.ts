@@ -8,7 +8,11 @@ const argue = (claim: string, ...premises: string[]): [string, unknown] => [
   {
     type: 'assert',
     claim: { text: claim, formula: claim },
-    premises: premises.map((formula) => ({ text: formula, formula })),
+    premises: premises.map((formula) => ({
+      text: formula,
+      formula,
+      ...(formula.includes('->') ? { law: 'Assumed' } : {}),
+    })),
   },
 ];
 const attack = (target: string, claim: object = { text: 'No' }) => ({
@@ -30,6 +34,7 @@ describe('the truth table', () => {
       s1: 'supported',
       s2: 'supported',
       s3: 'supported',
+      l1: 'supported',
     });
   });
 
@@ -246,8 +251,8 @@ describe('what stands', () => {
         },
       ],
     ]);
-    expect(discussion.graph.arguments[0]?.premises).toEqual(['s5', 's3']);
-    expect(discussion.graph.statements[4]?.reformulates).toBe('s2');
+    expect(discussion.graph.arguments[0]?.premises).toEqual(['s5', 's3', 'l1']);
+    expect(discussion.graph.statements.at(-1)?.reformulates).toBe('s2');
     expect(evaluation.statements).toMatchObject({
       s2: 'unsupported',
       s5: 'supported',
@@ -265,10 +270,10 @@ describe('pivots', () => {
     }).map((node) => node.node);
 
   test('are the premises whose ruling changes the statement', () => {
-    expect(of([wet])).toEqual(['s2', 's3']);
+    expect(of([wet])).toEqual(['s2', 's3', 'l1']);
     expect(
       of([wet, ['ana', { type: 'assert', claim: { text: 'Aside' } }]])
-    ).toEqual(['s2', 's3']);
+    ).toEqual(['s2', 's3', 'l1']);
   });
 
   test('leave out conclusions, and premises already ruled or taken back', () => {
@@ -278,7 +283,7 @@ describe('pivots', () => {
         ['bia', attack('s2')],
         ['judge', { type: 'rule', target: 's2', verdict: 'accepted' }],
       ])
-    ).toEqual(['s3']);
+    ).toEqual(['s3', 'l1']);
     expect(of([wet, ['ana', { type: 'retract', target: 's2' }]])).toEqual([]);
   });
 
@@ -295,7 +300,11 @@ describe('definitions', () => {
       claim: { text: 'Ban phones', formula: 'ban' },
       premises: [
         { text: 'They distract', formula: 'distract' },
-        { text: 'So ban them', formula: 'distract -> ban' },
+        {
+          text: 'So ban them',
+          formula: 'distract -> ban',
+          law: 'School policy',
+        },
       ],
       define: [
         { name: 'ban', meaning: 'No phone in class' },
@@ -312,7 +321,7 @@ describe('definitions', () => {
 
   test('are statements with ids of their own', () => {
     const { discussion, event, evaluation } = run([ban], strict);
-    expect(event.created).toEqual(['d1', 'd2', 's1', 's2', 's3', 'a1']);
+    expect(event.created).toEqual(['d1', 'd2', 's1', 's2', 'l1', 'a1']);
     expect(discussion.graph.statements[0]).toMatchObject({
       id: 'd1',
       defines: 'ban',
@@ -328,7 +337,7 @@ describe('definitions', () => {
       d1: 'unsupported',
       s1: 'unsupported',
       s2: 'supported',
-      s3: 'unsupported',
+      l1: 'unsupported',
     });
     const { graph } = attacked.discussion;
     expect(

@@ -337,7 +337,7 @@ const step = (args: Proposal) => {
     graph: discussion.graph,
     author: participant.id,
     move,
-    namesIn: domain.evaluator.namesIn,
+    logic: domain.evaluator,
     requireDefinitions: domain.require_definitions ?? false,
   });
   const event: DiscussionEvent = {

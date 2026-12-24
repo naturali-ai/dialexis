@@ -26,13 +26,17 @@ export const view = (args: {
   const live = graph.statements.filter(
     (node) => !node.retracted && !node.reformulated_by
   );
-  const statements = live
-    .filter((node) => node.defines === null)
-    .map((node) => {
-      const formula = node.formula ? ` {${node.formula.text}}` : '';
-      const ruling = node.ruling ? `, ruled ${node.ruling}` : '';
-      return `${node.id} [${evaluation.statements[node.id]}${ruling}] (${node.author}) ${node.text}${formula}`;
-    });
+  const wording = (node: Statement) => {
+    const formula = node.formula ? ` {${node.formula.text}}` : '';
+    const ruling = node.ruling ? `, ruled ${node.ruling}` : '';
+    return `${node.id} [${evaluation.statements[node.id]}${ruling}] (${node.author}) ${node.text}${formula}`;
+  };
+  const facts = live
+    .filter((node) => node.defines === null && node.law === null)
+    .map(wording);
+  const laws = live
+    .filter((node) => node.law !== null)
+    .map((node) => `${wording(node)}, from: ${node.law}`);
   const definitions = live
     .filter((node) => node.defines !== null)
     .map((node) => {
@@ -69,7 +73,8 @@ export const view = (args: {
           `Thesis, ${OUTCOME[evaluation.statements[claim.id] ?? 'undecided']}: ${claim.id} ${claim.text}`,
         ]
       : []),
-    ...section('Statements', statements),
+    ...section('Facts', facts),
+    ...section('Laws', laws),
     ...section('Definitions', definitions),
     ...section('Arguments', reasons),
     ...section('Attacks', attacks),

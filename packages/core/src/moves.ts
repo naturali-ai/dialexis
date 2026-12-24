@@ -11,7 +11,15 @@ const define = z
   .max(20)
   .optional();
 
-const newStatement = z.strictObject({ text, formula: formula.optional() });
+const newStatement = z.strictObject({
+  text,
+  formula: formula.optional(),
+  law: text
+    .optional()
+    .describe(
+      'Only on a law, such as "p -> q": where it comes from. A fact has none.'
+    ),
+});
 
 /** A statement already in the graph, by id, or a new one. */
 const statement = z.union([z.strictObject({ ref: id }), newStatement]);
