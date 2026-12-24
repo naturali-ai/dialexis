@@ -3,7 +3,14 @@ import type {
   Evaluation,
   Pivot,
   Statement,
+  Status,
 } from '@naturali/dialexis';
+
+const OUTCOME: Record<Status, string> = {
+  supported: 'supported by these arguments',
+  unsupported: 'not supported by these arguments',
+  undecided: 'undecided',
+};
 
 /** The debate as text, for the prompt of whoever acts next. */
 export const view = (args: {
@@ -16,12 +23,21 @@ export const view = (args: {
   const { topic, discussion, evaluation, claim, pivots } = args;
   const { graph, events, turn } = discussion;
 
-  const statements = graph.statements
-    .filter((node) => !node.retracted && !node.reformulated_by)
+  const live = graph.statements.filter(
+    (node) => !node.retracted && !node.reformulated_by
+  );
+  const statements = live
+    .filter((node) => node.defines === null)
     .map((node) => {
       const formula = node.formula ? ` {${node.formula.text}}` : '';
       const ruling = node.ruling ? `, ruled ${node.ruling}` : '';
       return `${node.id} [${evaluation.statements[node.id]}${ruling}] (${node.author}) ${node.text}${formula}`;
+    });
+  const definitions = live
+    .filter((node) => node.defines !== null)
+    .map((node) => {
+      const ruling = node.ruling ? `, ruled ${node.ruling}` : '';
+      return `${node.id} [${evaluation.statements[node.id]}${ruling}] (${node.author}) ${node.defines}: ${node.text}`;
     });
   const reasons = graph.arguments
     .filter((node) => !node.retracted)
@@ -48,10 +64,11 @@ export const view = (args: {
     `Topic: ${topic}`,
     ...(claim
       ? [
-          `Thesis: ${claim.id} [${evaluation.statements[claim.id]}] ${claim.text}`,
+          `Thesis, ${OUTCOME[evaluation.statements[claim.id] ?? 'undecided']}: ${claim.id} ${claim.text}`,
         ]
       : []),
     ...section('Statements', statements),
+    ...section('Definitions', definitions),
     ...section('Arguments', reasons),
     ...section('Attacks', attacks),
     ...section('Questions', questions),

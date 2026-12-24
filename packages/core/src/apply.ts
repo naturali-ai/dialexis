@@ -2,11 +2,12 @@ import { MoveRefused } from './errors.js';
 import {
   type Argument,
   type Attack,
+  definitionOf,
   type Graph,
   isArgued,
   type Statement,
 } from './graph.js';
-import type { Move, StatementInput } from './moves.js';
+import { formulasOf, type Move, type StatementInput } from './moves.js';
 
 type Kind = 'statement' | 'argument' | 'attack';
 type Node =
@@ -96,15 +97,20 @@ const addStatement = (args: {
   author: string;
   input: { text: string; formula?: string | undefined };
   reformulates?: string;
+  defines?: string | null;
 }): Step & { id: string } => {
-  const { step, author, input, reformulates = null } = args;
-  const id = `s${step.graph.statements.length + 1}`;
+  const { step, author, input, reformulates = null, defines = null } = args;
+  const alike = step.graph.statements.filter(
+    (node) => (node.defines === null) === (defines === null)
+  );
+  const id = `${defines === null ? 's' : 'd'}${alike.length + 1}`;
   const statement: Statement = {
     id,
     author,
     text: input.text,
     // Whoever writes both the text and the formula is the author who confirms it.
     formula: input.formula ? { text: input.formula, confirmed: true } : null,
+    defines,
     evidence: [],
     ruling: null,
     retracted: false,
@@ -227,6 +233,7 @@ const reformulate = (args: {
     author,
     input,
     reformulates: old.id,
+    defines: old.defines,
   });
   const swap = (id: string) => (id === old.id ? added.id : id);
   const reworded = patchStatement(added.graph, old.id, {
@@ -250,13 +257,87 @@ const reformulate = (args: {
   };
 };
 
-/** The graph after a move, or `MoveRefused`. Never changes the graph it gets. */
-export const applyMove = (args: {
+type NamesIn = (formula: string) => string[];
+
+/** Refuses a change of meaning under the statements that use the name. */
+const requireUnused = (args: {
+  graph: Graph;
+  definition: Statement;
+  namesIn: NamesIn;
+  /** Whose own statements do not count. */
+  except?: string;
+}) => {
+  const { graph, definition, namesIn, except } = args;
+  const { defines } = definition;
+  if (defines === null) return;
+  const user = graph.statements.find(
+    (node) =>
+      !node.retracted &&
+      !node.reformulated_by &&
+      node.author !== except &&
+      node.formula &&
+      namesIn(node.formula.text).includes(defines)
+  );
+  if (user) {
+    throw new MoveRefused({
+      code: 'DEFINITION_IN_USE',
+      message: `"${user.id}", of "${user.author}", uses "${defines}" with this meaning. Define another name.`,
+    });
+  }
+};
+
+const requireNoFormula = (statement: Statement) => {
+  if (statement.defines !== null) {
+    throw new MoveRefused({
+      code: 'NODE_KIND_WRONG',
+      message: `"${statement.id}" is a definition, which takes no formula.`,
+    });
+  }
+};
+
+const addDefinitions = (args: {
   graph: Graph;
   author: string;
   move: Move;
+  namesIn: NamesIn;
+  requireDefinitions: boolean;
 }): Step => {
-  const { graph, author, move } = args;
+  const { graph, author, move, namesIn, requireDefinitions } = args;
+  let step: Step = { graph, created: [] };
+  for (const { name, meaning } of ('define' in move && move.define) || []) {
+    const known = definitionOf(step.graph, name);
+    if (known) {
+      throw new MoveRefused({
+        code: 'NAME_DEFINED',
+        message: `"${known.id}" already defines "${name}" as: ${known.text} Use it with that meaning, or define another name.`,
+      });
+    }
+    step = addStatement({
+      step,
+      author,
+      input: { text: meaning },
+      defines: name,
+    });
+  }
+  const missing = formulasOf(move)
+    .flatMap(namesIn)
+    .filter((name) => !definitionOf(step.graph, name));
+  if (requireDefinitions && missing.length > 0) {
+    throw new MoveRefused({
+      code: 'NAME_UNDEFINED',
+      message: `Say in "define" what each of these means: ${[...new Set(missing)].join(', ')}.`,
+    });
+  }
+  return step;
+};
+
+const change = (args: {
+  graph: Graph;
+  author: string;
+  move: Move;
+  namesIn: NamesIn;
+}): Step => {
+  const { graph, author, move, namesIn } = args;
   const unchanged = { graph, created: [] };
 
   switch (move.type) {
@@ -308,6 +389,9 @@ export const applyMove = (args: {
         kinds: ['statement', 'argument', 'attack'],
       });
       requireAuthor(target.node, author);
+      if (target.kind === 'statement') {
+        requireUnused({ graph, definition: target.node, namesIn });
+      }
       return { graph: retract(graph, move.target), created: [] };
     }
 
@@ -315,11 +399,14 @@ export const applyMove = (args: {
       const old = liveStatement(graph, move.target);
       requireAuthor(old, author);
       requireOpen(old);
+      if (move.statement.formula) requireNoFormula(old);
+      requireUnused({ graph, definition: old, namesIn, except: author });
       return reformulate({ graph, author, old, input: move.statement });
     }
 
     case 'formalize': {
       const target = liveStatement(graph, move.target);
+      requireNoFormula(target);
       requireOpen(target);
       if (target.formula?.confirmed && target.author !== author) {
         throw new MoveRefused({
@@ -378,4 +465,17 @@ export const applyMove = (args: {
       };
     }
   }
+};
+
+/** The graph after a move, or `MoveRefused`. Never changes the graph it gets. */
+export const applyMove = (args: {
+  graph: Graph;
+  author: string;
+  move: Move;
+  namesIn: NamesIn;
+  requireDefinitions: boolean;
+}): Step => {
+  const defined = addDefinitions(args);
+  const { graph, created } = change({ ...args, graph: defined.graph });
+  return { graph, created: [...defined.created, ...created] };
 };

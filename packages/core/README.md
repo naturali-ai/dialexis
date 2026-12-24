@@ -75,11 +75,13 @@ answers what a participant can do now, and `moveSchema` is the Zod schema.
 
 ## What stands
 
-Every statement, argument and attack is `accepted`, `rejected` or `undecided`:
+Every statement, argument and attack is `supported`, `unsupported` or
+`undecided`:
 
 - A claim with no reasons stands until it is attacked.
 - Once its author argued for it, it needs an argument that holds.
 - An argument holds when it is valid, its premises stand and nothing defeats it.
+- A statement needs the definition of every name in its formula to stand.
 - An attack holds while its claim stands and nothing defeats the attack.
 - A ruling settles a premise, over any attack on it.
 - What only depends on itself, such as a mutual attack, is `undecided`.
@@ -87,7 +89,8 @@ Every statement, argument and attack is `accepted`, `rejected` or `undecided`:
 `pivots` answers which premises decide a statement: those where one ruling would
 change its status. It tells whoever judges where to look.
 
-`accepted` means that it stands in this discussion, not that it is true.
+`supported` means that it stands in this discussion, not that it is true, and
+`unsupported` that these arguments do not carry it, not that it is false.
 
 ## Formulas
 
@@ -102,6 +105,31 @@ with a reason to say the second.
 
 Another logic is another `Evaluator`: check each argument your way and pass the
 result to `label`, which computes what stands.
+
+## Definitions
+
+A name in a formula says nothing by itself, and two people can use one name for
+two things. A move defines the names it brings:
+
+```ts
+const move = {
+  type: 'assert',
+  claim: { text: 'Schools should ban phones', formula: 'ban' },
+  define: [
+    { name: 'ban', meaning: 'Phones stay off in class, with no exception.' },
+  ],
+};
+```
+
+- A definition is a statement, with an id such as `d1`: it can be attacked,
+  argued for, reworded and ruled on. What uses the name falls with it.
+- A name has one definition at a time.
+- Its author can reword it until someone else uses the name, so that nobody
+  changes what others said.
+- `require_definitions: true` in the domain refuses a formula with a name nobody
+  defined. Without it, definitions are optional.
+- An attack on a definition that uses the disputed name in its own formula
+  depends on itself, and is `undecided`: write that attack as text.
 
 ## Storing
 

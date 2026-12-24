@@ -13,6 +13,8 @@ export type Statement = {
   author: string;
   text: string;
   formula: Formalization | null;
+  /** The name used in formulas whose meaning `text` gives, in a definition. */
+  defines: string | null;
   evidence: Evidence[];
   ruling: Verdict | null;
   retracted: boolean;
@@ -33,7 +35,7 @@ export type Argument = {
 export type Attack = {
   id: string;
   author: string;
-  /** The statement that, while accepted, defeats the target. */
+  /** The statement that, while supported, defeats the target. */
   claim: string;
   /** A statement, an argument or another attack. */
   target: string;
@@ -51,6 +53,15 @@ export const emptyGraph = (): Graph => ({
   arguments: [],
   attacks: [],
 });
+
+/** The definition of a name that formulas are read with, if it has one. */
+export const definitionOf = (
+  graph: Graph,
+  name: string
+): Statement | undefined =>
+  graph.statements.find(
+    (node) => node.defines === name && !node.retracted && !node.reformulated_by
+  );
 
 /**
  * Whether a statement's author gave reasons for it, which makes it a conclusion.

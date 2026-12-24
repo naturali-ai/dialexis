@@ -117,6 +117,17 @@ resources:
                   formula: { type: string }
               premises: { type: array, items: *statement }
               statement: *statement
+              define:
+                type: array
+                description: >-
+                  One entry for each name your formulas use and the debate has
+                  not defined yet.
+                items:
+                  type: object
+                  properties:
+                    name: { type: string }
+                    meaning: { type: string }
+                  required: [name, meaning]
             required: [type]
         required: [action, collection, debate, participant, move]
       preset_parameters:
@@ -161,11 +172,21 @@ resources:
           all of that argument's premises stand.
         - An attack works while its claim stands. Answer one by attacking its
           claim, or with defend on the attack's id.
+        - A statement also needs the definitions of the names in its formula. A
+          definition can be attacked by its id, such as d1.
+        - "unsupported" means that these arguments do not carry a statement, not
+          that it is false.
 
         How to argue:
         - Give each new statement a text and a propositional formula: names
           joined by ! & | -> and parentheses, such as "rain -> wet". Reuse the
           names already in the debate for the same propositions.
+        - Define each new name in "define" with one full sentence that is true or
+          false, precise enough to tell what it covers and what it leaves out.
+          If a word of the topic can be read in two ways, say which one you mean.
+        - If you disagree over what a word means, attack the definition with a
+          claim that has text and no formula, or define a name of your own. Do
+          not argue past each other.
         - The premises' formulas must entail the claim's formula: usually a fact
           "p" and a rule "p -> q" for the claim "q".
         - To deny a rule "p -> q", attack it with your reason, such as an

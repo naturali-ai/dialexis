@@ -33,8 +33,8 @@ naturali create-task \
 ```
 
 Read the task to follow it: `payload.view` is the debate as text,
-`payload.claim` the thesis and whether it stands, and `payload.statements` the
-status of each statement.
+`payload.claim` the thesis and whether these arguments support it, and
+`payload.statements` the status of each statement.
 
 ## Judge it
 
@@ -51,6 +51,8 @@ naturali invoke-function \
   --function-id "$FUNCTION_ID" \
   --input "{\"action\":\"play\",\"collection\":\"$COLLECTION_ID\",\"debate\":\"phones-1\",\"participant\":\"moderator\",\"move\":{\"type\":\"rule\",\"target\":\"s2\",\"verdict\":\"rejected\"}}"
 ```
+
+A definition, such as `d1`, is ruled on like a premise.
 
 Then end the debate:
 
@@ -78,5 +80,5 @@ arrives late is checked again against what is stored.
 
 ## Limits
 
-- A collection item holds 64 KB, about 70 moves.
+- A collection item holds 64 KB, about 55 moves.
 - A task makes 50 automatic transitions in a row, which is 24 turns.

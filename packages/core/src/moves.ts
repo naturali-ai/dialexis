@@ -4,6 +4,12 @@ const text = z.string().trim().min(1).max(4000);
 const id = z.string().min(1).max(40);
 const formula = z.string().trim().min(1).max(1000);
 
+/** What each new name in the move's formulas means. */
+const define = z
+  .array(z.strictObject({ name: z.string().min(1).max(100), meaning: text }))
+  .max(20)
+  .optional();
+
 const newStatement = z.strictObject({ text, formula: formula.optional() });
 
 /** A statement already in the graph, by id, or a new one. */
@@ -17,6 +23,7 @@ export const moveSchema = z.discriminatedUnion('type', [
       type: z.literal('assert'),
       claim: statement,
       premises: premises.optional(),
+      define,
     })
     .describe('State a claim, or give reasons for one.'),
   z
@@ -25,6 +32,7 @@ export const moveSchema = z.discriminatedUnion('type', [
       target: id,
       claim: statement,
       premises: premises.optional(),
+      define,
     })
     .describe('Defeat a statement, or the step of an argument, with a claim.'),
   z
@@ -33,6 +41,7 @@ export const moveSchema = z.discriminatedUnion('type', [
       target: id,
       claim: statement,
       premises: premises.optional(),
+      define,
     })
     .describe('Answer an attack with a claim of why it does not hold.'),
   z
@@ -43,10 +52,11 @@ export const moveSchema = z.discriminatedUnion('type', [
       type: z.literal('reformulate'),
       target: id,
       statement: newStatement,
+      define,
     })
     .describe('Reword a statement of your own; the new one takes its place.'),
   z
-    .strictObject({ type: z.literal('formalize'), target: id, formula })
+    .strictObject({ type: z.literal('formalize'), target: id, formula, define })
     .describe('Translate a statement to a formula its author has to confirm.'),
   z
     .strictObject({ type: z.literal('confirm'), target: id })
@@ -74,3 +84,13 @@ export const moveSchema = z.discriminatedUnion('type', [
 export type Move = z.infer<typeof moveSchema>;
 export type MoveType = Move['type'];
 export type StatementInput = z.infer<typeof statement>;
+
+export const formulasOf = (move: Move): string[] =>
+  [
+    'claim' in move ? move.claim : undefined,
+    ...('premises' in move ? (move.premises ?? []) : []),
+    'statement' in move ? move.statement : undefined,
+    'formula' in move ? move : undefined,
+  ].flatMap((item) =>
+    item && 'formula' in item && item.formula ? [item.formula] : []
+  );

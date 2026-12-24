@@ -349,12 +349,12 @@ describe('the event log', () => {
       events: stored.events.slice(0, 2),
     });
     expect(evaluate({ domain: open, discussion: back }).statements['s1']).toBe(
-      'rejected'
+      'unsupported'
     );
     const { evaluation } = run([['bia', { type: 'retract', target: 'k1' }]], {
       from: back,
     });
-    expect(evaluation.statements['s1']).toBe('accepted');
+    expect(evaluation.statements['s1']).toBe('supported');
   });
 
   test('says who did what, and keeps the time the caller gives', () => {

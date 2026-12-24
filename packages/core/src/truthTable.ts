@@ -79,8 +79,14 @@ const deniesRule = (formula: Formula): boolean => {
   return deniesRule(formula.left) || deniesRule(formula.right);
 };
 
+const namesIn = (formula: string): string[] => {
+  const parsed = parseFormula(formula);
+  return parsed.ok ? [...atomsOf(parsed.formula)] : [];
+};
+
 /** Propositional logic: an argument is valid when no row of its table refutes it. */
 export const truthTable: Evaluator = {
+  namesIn,
   checkFormula: (formula) => {
     const parsed = parseFormula(formula);
     if (!parsed.ok) return parsed.message;
@@ -92,6 +98,7 @@ export const truthTable: Evaluator = {
   evaluate: (graph) =>
     label({
       graph,
+      namesIn,
       checks: Object.fromEntries(
         graph.arguments.map((node) => [node.id, checkArgument(graph, node)])
       ),
