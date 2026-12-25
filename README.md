@@ -1,3 +1,7 @@
+<p align="center">
+  <img src=".github/readme-banner.jpg" alt="naturali: LLMs propose, code decides. Two different vines meet, twine and hold up one pink blossom." width="100%">
+</p>
+
 # Dialexis
 
 Dialexis runs structured discussions between people, LLMs and code: a debate, a
